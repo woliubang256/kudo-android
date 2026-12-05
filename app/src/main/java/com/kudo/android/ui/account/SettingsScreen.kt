@@ -144,15 +144,22 @@ fun SettingsScreen(settings: DisplaySettings, update: (DisplaySettings) -> Unit,
                     }
                 }
                 item { Text("外部链接不包含 linux.do 及其子域名。系统打开会使用浏览器或关联应用。", Modifier.padding(horizontal = 9.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
-                if (reporting != null) {
-                    item { SectionLabel("隐私") }
-                    item {
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(MaterialTheme.colorScheme.surface)
-                            .heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Sentry 错误上报", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                            CommunitySwitch(reportingConsent?.value == com.kudo.android.reporting.ReportingConsent.ALLOWED,
-                                { requestedReporting = it; show("reporting") }, enabled = !showing,
-                                modifier = Modifier.testTag("sentry-reporting-switch").semantics { contentDescription = "Sentry 错误上报" })
+                item { SectionLabel("隐私") }
+                item {
+                    Column(Modifier.clip(RoundedCornerShape(19.dp)).background(MaterialTheme.colorScheme.surface)) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("记住账号密码", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                            CommunitySwitch(settings.rememberLoginCredentials, { update(settings.copy(rememberLoginCredentials = it)) }, enabled = !showing,
+                                modifier = Modifier.testTag("remember-login-credentials").semantics { contentDescription = "记住账号密码" })
+                        }
+                        if (reporting != null) {
+                            SettingsDivider()
+                            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Sentry 错误上报", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                                CommunitySwitch(reportingConsent?.value == com.kudo.android.reporting.ReportingConsent.ALLOWED,
+                                    { requestedReporting = it; show("reporting") }, enabled = !showing,
+                                    modifier = Modifier.testTag("sentry-reporting-switch").semantics { contentDescription = "Sentry 错误上报" })
+                            }
                         }
                     }
                 }

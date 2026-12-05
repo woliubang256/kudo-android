@@ -66,7 +66,7 @@ class SavedLoginStoreTest {
         store.save(login())
         val before = storage.value
         keys.key = null
-        assertThrows(SavedLoginFailure::class.java) { store.read() }
+        assertTrue(assertThrows(SavedLoginFailure::class.java) { store.read() }.unreadable)
         assertThrows(SavedLoginFailure::class.java) { store.save(login(2)) }
         assertEquals(1, keys.creations)
         assertEquals(before, storage.value)

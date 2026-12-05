@@ -16,6 +16,8 @@ Status: implemented
 
 AccountViewModel 通过 /session/current.json 确认用户，LoginScreen 提供 HTTPS 官网 WebView，关闭文件和内容访问，并使用[有界视口](../bug-fix/2026-10-10-webview-viewport.md)避免验证 iframe 被零高度限制隐藏。通知和收藏按需分页，成功标记已读后更新界面。退出登录清除本机 Cookie 和账号草稿，账号代次阻止过期通知请求重新写回。
 
+[可选本机登录记忆](2026-12-06-local-login-credentials.md)扩展账号密码输入：设置中的“记住账号密码”默认开启，可随时关闭；开启时官网密码认证成功且原生会话身份一致后才加密保存，仅填充原官网表单，不自动提交。此独立记录退出登录仍保留，可选择或显式删除；原有官网认证、Cookie 会话、账号代次及草稿清理契约保持有效。
+
 会话验证也绑定账号代次：退出后较早的 current_user 响应不能恢复旧用户；清理期间禁止新的会话验证。AccountViewModelTest 先复现延迟响应导致退出后重新登录的问题，再验证修复。
 
 原生 Cookie 写入同时采用[请求与存储代次](../architecture/2026-10-07-discourse-data-contract.md)：接受不同账号、退出登录以及网页登录进入、完成与离开时使旧请求失效。退出在远端清理之前推进 Cookie 代次，不等待网络完成才保护本地状态。会话接口必须包含明确的 `current_user`；仅显式 null 表示访客，缺字段、错误类型或无有效身份按服务端异常保留已有账号，不能误当成登出。

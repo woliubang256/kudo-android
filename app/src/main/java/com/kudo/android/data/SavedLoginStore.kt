@@ -17,7 +17,7 @@ internal class SavedLoginCredential(val accountId: Int, val username: String, va
 }
 
 internal data class SavedLoginAccount(val id: Int, val username: String)
-internal class SavedLoginFailure(message: String) : Exception(message)
+internal class SavedLoginFailure(message: String, val unreadable: Boolean = false) : Exception(message)
 
 internal interface LoginVaultStorage {
     fun read(): String?
@@ -67,7 +67,7 @@ internal class SavedLoginStore internal constructor(private val storage: LoginVa
             val iv = Base64.getDecoder().decode(parts[1])
             val encrypted = Base64.getDecoder().decode(parts[2])
             require(iv.size == 12 && encrypted.size >= 16)
-            val key = keys.get(false) ?: throw SavedLoginFailure("已保存账号无法解密，请删除后重新保存")
+            val key = keys.get(false) ?: throw SavedLoginFailure("已保存账号无法解密，请删除后重新保存", unreadable = true)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
             cipher.updateAAD(AAD)
@@ -87,7 +87,7 @@ internal class SavedLoginStore internal constructor(private val storage: LoginVa
             } finally { plain.fill(0) }
         }
     } catch (known: SavedLoginFailure) { throw known }
-    catch (_: Exception) { throw SavedLoginFailure("无法读取已保存账号，请删除后重新保存") }
+    catch (_: Exception) { throw SavedLoginFailure("无法读取已保存账号，请删除后重新保存", unreadable = true) }
 
     private fun write(entries: List<SavedLoginCredential>) {
         if (entries.isEmpty()) { storage.write(null); return }

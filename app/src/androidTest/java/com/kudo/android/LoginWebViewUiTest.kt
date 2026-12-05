@@ -38,8 +38,13 @@ class LoginWebViewUiTest {
     private lateinit var vm: AccountViewModel
     private var loads = 0
     private var sessionResets = 0
+    private val vaultName = "test_login_webview_${java.util.UUID.randomUUID()}"
+    private val vaultAlias = "test.saved-login.${java.util.UUID.randomUUID()}"
+    private lateinit var vault: SavedLoginStore
+    private var visible by mutableStateOf(true)
 
     @Before fun account() {
+        vault = SavedLoginStore(InstrumentationRegistry.getInstrumentation().targetContext, vaultName, vaultAlias)
         val http = OkHttpClient.Builder().addInterceptor { chain ->
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body("{}".toResponseBody("application/json".toMediaType())).build()
@@ -50,7 +55,13 @@ class LoginWebViewUiTest {
         }, http = http)), { sessionResets++ }, {})
     }
 
-    @After fun release() { vm.viewModelScope.cancel() }
+    @After fun release() {
+        compose.runOnIdle { visible = false }
+        compose.waitForIdle()
+        vm.viewModelScope.cancel()
+        InstrumentationRegistry.getInstrumentation().targetContext.deleteSharedPreferences(vaultName)
+        java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(vaultAlias) }
+    }
 
     private fun js(script: String): String {
         val latch = CountDownLatch(1)
@@ -73,7 +84,7 @@ class LoginWebViewUiTest {
         val settings = legacySettings(advanced)
         compose.setContent { KudoTheme(settings) {
             Box(Modifier.fillMaxSize()) { Box(Modifier.fillMaxWidth().height(available)) {
-                LoginScreen(vm, {}, {}, { FixtureWebView(it).also { web -> view = web } })
+                if (visible) LoginScreen(vm, {}, {}, { FixtureWebView(it).also { web -> view = web } }, { vault })
             } }
         } }
         compose.onNodeWithTag("material-page-content").assertDoesNotExist()
@@ -100,7 +111,7 @@ class LoginWebViewUiTest {
     private fun checkSingleCompletion(advanced: Boolean) {
         val settings = legacySettings(advanced)
         compose.setContent { KudoTheme(settings) {
-            LoginScreen(vm, {}, {}, { FixtureWebView(it).also { web -> view = web } })
+            if (visible) LoginScreen(vm, {}, {}, { FixtureWebView(it).also { web -> view = web } }, { vault })
         } }
         compose.onNodeWithTag("material-page-content").assertDoesNotExist()
         compose.waitUntil(10_000) { sessionResets == 1 }
