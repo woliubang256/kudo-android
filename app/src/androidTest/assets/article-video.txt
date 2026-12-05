@@ -1,0 +1,4 @@
+article-video.mp4 is an original synthetic video generated for offline player tests.
+No downloaded footage or audio is included.
+
+ffmpeg -f lavfi -i testsrc2=size=160x90:rate=10 -t 8 -c:v libx264 -preset ultrafast -crf 32 -g 10 -pix_fmt yuv420p -movflags +faststart -an article-video.mp4

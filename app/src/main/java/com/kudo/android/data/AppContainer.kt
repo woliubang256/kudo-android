@@ -45,4 +45,7 @@ class AppContainer(context: Context) {
         })
     val imageHttpClient: okhttp3.Call.Factory = scheduledClient(
         com.kudo.android.media.createImageHttpClient(client.cooldown, cookies, userAgent))
+    internal val videoHttpClient: okhttp3.Call.Factory = scheduledClient(
+        com.kudo.android.media.createDownloadHttpClient(cookies, userAgent).newBuilder()
+            .followSslRedirects(false).build())
 }

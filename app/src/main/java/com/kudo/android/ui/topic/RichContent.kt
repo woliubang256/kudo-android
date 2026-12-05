@@ -121,6 +121,7 @@ sealed interface ArticleBlock {
         val linkUrl: String? = null,
     ) : ArticleBlock
     data class Embed(val url: String, val title: String, val description: String = "", val image: String? = null, val site: String = "") : ArticleBlock
+    data class Video(val sources: List<ArticleVideoSource>, val poster: String? = null, val ratio: Float? = null) : ArticleBlock
     data object Rule : ArticleBlock
 }
 
@@ -149,7 +150,7 @@ fun List<ArticleBlock>.articleHeadings(): List<ArticleHeading> = buildList {
                 is ArticleBlock.Spoiler -> visit(block.blocks, path)
                 is ArticleBlock.ListBlock -> block.items.forEachIndexed { item, value -> visit(value.blocks, "$path-item$item") }
                 is ArticleBlock.Quote, is ArticleBlock.Code, is ArticleBlock.Table, is ArticleBlock.Image,
-                is ArticleBlock.Embed, is ArticleBlock.Poll, ArticleBlock.Rule -> Unit
+                is ArticleBlock.Embed, is ArticleBlock.Video, is ArticleBlock.Poll, ArticleBlock.Rule -> Unit
             }
         }
     }
@@ -255,7 +256,7 @@ fun parseArticle(html: String): List<ArticleBlock> {
     fun walk(element: Element, quote: Boolean = false) {
         if (element.hasClass("footnotes-list") || element.hasClass("footnotes") || element.hasClass("footnotes-sep")) return
         if (element.hasClass("spoiler")) {
-            if (element.normalName() == "div" || element.select("img:not(.emoji)").isNotEmpty() || hasMiniAppLink(element)) {
+            if (element.normalName() == "div" || element.select("img:not(.emoji), video").isNotEmpty() || hasMiniAppLink(element)) {
                 result.add(ArticleBlock.Spoiler(parseArticle(element.html()))); return
             }
             result.add(ArticleBlock.TextBlock(element.outerHtml(), quote)); return
@@ -324,7 +325,8 @@ fun parseArticle(html: String): List<ArticleBlock> {
                         linkUrl = link))
                 }
             }
-            "iframe", "video", "audio" -> {
+            "video" -> parseArticleVideo(element)?.let(result::add)
+            "iframe", "audio" -> {
                 val raw = element.attr("src").ifBlank { element.selectFirst("source")?.attr("src").orEmpty() }
                 LinuxDoLink.webUrl(raw)?.let { result.add(ArticleBlock.Embed(it, "打开媒体网页")) }
             }
@@ -357,7 +359,7 @@ fun parseArticle(html: String): List<ArticleBlock> {
                 }
             }
             "p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "summary" -> {
-                if (element.select(".spoiler img:not(.emoji)").isNotEmpty() || hasMiniAppLink(element)) {
+                if (element.select(".spoiler img:not(.emoji), video").isNotEmpty() || hasMiniAppLink(element)) {
                     val pending = StringBuilder()
                     fun flush() {
                         if (pending.isNotEmpty()) {
@@ -427,7 +429,8 @@ private fun listItemBody(element: Element): String = buildString {
 
 private fun articleFragments(node: Node): List<ArticleFragment> {
     if (node !is Element || node.normalName() in setOf("code", "pre")) return listOf(ArticleFragment(node.outerHtml()))
-    if (node.hasClass("spoiler") && (node.select("img:not(.emoji)").isNotEmpty() || hasMiniAppLink(node))) return listOf(ArticleFragment(region = node))
+    if (node.normalName() == "video") return listOf(ArticleFragment(region = node))
+    if (node.hasClass("spoiler") && (node.select("img:not(.emoji), video").isNotEmpty() || hasMiniAppLink(node))) return listOf(ArticleFragment(region = node))
     if (plainMiniAppLink(node) != null) return listOf(ArticleFragment(region = node))
     val fragments = node.childNodes().flatMap(::articleFragments)
     if (fragments.none { it.region != null }) return listOf(ArticleFragment(node.outerHtml()))
@@ -740,12 +743,16 @@ private fun ArticleBlocks(blocks: List<ArticleBlock>, parent: String, collapsed:
             }
             is ArticleBlock.Spoiler -> {
                 val hasImages = remember(block) { articleImageLocations(block.blocks, includeSpoilers = true).isNotEmpty() }
-                SpoilerRegion(block, "article-spoiler-$path", hideOnContentClick = !hasImages) { revealed, toggleSpoiler ->
-                    val spoilerLinkHandler = if (hasImages && revealed) linkHandler else
+                val hasVideos = remember(block) { hasArticleVideo(block.blocks) }
+                SpoilerRegion(block, "article-spoiler-$path", hideOnContentClick = !hasImages && !hasVideos) { revealed, toggleSpoiler ->
+                    val spoilerLinkHandler = if ((hasImages || hasVideos) && revealed) linkHandler else
                         object : UriHandler { override fun openUri(uri: String) = toggleSpoiler() }
+                    CompositionLocalProvider(LocalArticleVideoEnabled provides (LocalArticleVideoEnabled.current && revealed),
+                        LocalHideArticleVideoSpoiler provides if (revealed) toggleSpoiler else null) {
                     ArticleBlocks(block.blocks, path, collapsed, toggle,
-                        if (hasImages && revealed) onLink else ({ toggleSpoiler() }), spoilerLinkHandler, poll, onImage) { secret, secretPath ->
+                        if ((hasImages || hasVideos) && revealed) onLink else ({ toggleSpoiler() }), spoilerLinkHandler, poll, onImage) { secret, secretPath ->
                         SpoilerArticleImage(secret, "spoiler-image-$secretPath", revealed, toggleSpoiler, onImage, onLink)
+                    }
                     }
                 }
             }
@@ -770,6 +777,7 @@ private fun ArticleBlocks(blocks: List<ArticleBlock>, parent: String, collapsed:
             }
             is ArticleBlock.Image -> image(block, path)
             is ArticleBlock.Embed -> OneboxPreview(block, onLink)
+            is ArticleBlock.Video -> ArticleVideo(block, onLink, "article-video-$path")
             is ArticleBlock.Poll -> poll(block.name)
             ArticleBlock.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
         } } }

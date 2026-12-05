@@ -113,6 +113,8 @@ private fun SignatureContent(blocks: List<ArticleBlock>, openLink: (String) -> U
                     Column(Modifier.weight(1f)) { SignatureContent(item.blocks, openLink, svgWebViewFactory, failed) }
                 } }
             }
+            is ArticleBlock.Video -> Text("播放视频", Modifier.clickable { openLink(block.sources.first().url) },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             is ArticleBlock.Table -> Unit
             is ArticleBlock.Poll -> Unit
             ArticleBlock.Rule -> Unit
