@@ -5,6 +5,7 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 
@@ -46,6 +47,32 @@ class AccountDataTest {
         assertEquals(1, updated.getJSONObject("unknown_plugin").getInt("value"))
         assertEquals(9, cloud.sequence)
         assertEquals("新正文", updated.getString("reply"))
+    }
+
+    @Test fun aFullCloudDraftPageContinuesWhenTheServerOmitsHasMore() = runBlocking {
+        MockWebServer().use { server ->
+            val repository = CommunityRepository(DiscourseClient(NoCookies, server.url("/")))
+            val fullPage = JSONArray((1..20).map { id ->
+                JSONObject().put("draft_key", "topic_$id").put("data", "{\"reply\":\"fixture\"}")
+            })
+            server.enqueue(MockResponse().setBody(JSONObject().put("drafts", fullPage).toString()))
+            val first = repository.cloudDrafts(0)
+            assertEquals(20, first.first.size)
+            assertTrue("A full page without has_more must allow loading the next page", first.second)
+            assertEquals("/drafts.json?offset=0&limit=20", server.takeRequest().path)
+
+            val lastPage = JSONArray().put(JSONObject().put("draft_key", "topic_21").put("data", "{\"reply\":\"older\"}"))
+            server.enqueue(MockResponse().setBody(JSONObject().put("drafts", lastPage).toString()))
+            val last = repository.cloudDrafts(first.first.size)
+            assertEquals("topic_21", last.first.single().key)
+            assertFalse(last.second)
+            assertEquals("/drafts.json?offset=20&limit=20", server.takeRequest().path)
+
+            server.enqueue(MockResponse().setBody(JSONObject().put("drafts", fullPage).put("has_more", false).toString()))
+            assertFalse(repository.cloudDrafts(0).second)
+            server.enqueue(MockResponse().setBody("""{"drafts":[],"has_more":true}"""))
+            assertFalse("An empty page cannot advance the offset", repository.cloudDrafts(20).second)
+        }
     }
     @Test(expected = ApiFailure::class) fun invalidSummaryIsAnErrorInsteadOfFakeEmptyStatistics() {
         parseUserSummary(JSONObject("""{"error":"unavailable"}"""))

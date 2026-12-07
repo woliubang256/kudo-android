@@ -48,10 +48,14 @@ internal fun parseCloudDraft(item: JSONObject): SavedDraft {
         item.text("archetype") == "private_message" || key.startsWith("new_private_message") || source.text("action") == "private_message")
 }
 
+private const val CLOUD_DRAFT_PAGE_SIZE = 20
+
 suspend fun CommunityRepository.cloudDrafts(offset: Int): Pair<List<SavedDraft>, Boolean> {
-    val json = client.get("/drafts.json", mapOf("offset" to offset.toString(), "limit" to "20"))
+    val json = client.get("/drafts.json", mapOf("offset" to offset.toString(), "limit" to CLOUD_DRAFT_PAGE_SIZE.toString()))
     val array = json.optJSONArray("drafts") ?: throw ApiFailure(FailureKind.SERVER, "服务器未返回草稿列表")
-    return array.objects().map(::parseCloudDraft) to json.optBoolean("has_more")
+    val drafts = array.objects().map(::parseCloudDraft)
+    val hasMore = (json.opt("has_more") as? Boolean) ?: (array.length() >= CLOUD_DRAFT_PAGE_SIZE)
+    return drafts to (drafts.isNotEmpty() && hasMore)
 }
 suspend fun CommunityRepository.cloudDraft(key: String): SavedDraft {
     val url = client.baseUrl.newBuilder().addPathSegment("drafts").addPathSegment("$key.json").build()
