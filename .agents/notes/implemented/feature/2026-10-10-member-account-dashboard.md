@@ -30,7 +30,7 @@ Status: implemented
 
 字段依据为discourse/discourse-follow的plugin.rb、lib/follow/updater.rb与assets/javascripts/discourse/initializers/follow-initializer.js：800的display_username是follower，网页适配器同样以该字段构建userPath。只改应用内消息点击，不拦截WebView内链接，不扩大系统通知点击载荷。
 
-回复包含提及、引用和群组提及；赞包含合并点赞和 reactions；论坛私信不混用聊天通知。完整通知分页读取 total_rows_notifications 与 load_more_notifications，权限过滤后当前页为空也推进。空组最多自动扫描3页，之后提供继续加载；尚有游标时不显示全量为空。消息标签支持左右滑动，私信组提供原生收件箱入口。
+回复包含提及、引用和群组提及；赞包含合并点赞和 reactions；论坛私信不混用聊天通知。[通知游标分页](../bug-fix/2026-12-07-notification-cursor.md)约束首屏、翻页与重试的接口。权限过滤后当前页为空也推进。空组最多自动扫描3页，尚有游标时不显示全量为空。消息标签支持左右滑动，私信组提供原生收件箱入口。
 
 ## Related decisions
 
@@ -47,7 +47,7 @@ Status: implemented
 
 - 整个个人中心使用网站 WebView：能最快覆盖全部功能，但用户明确要求酷安式原生密度，核心资料和个人内容使用原生展示，网页仅承载需要网站认证或独立复杂流程的入口。
 - 点赞入口直接打开完整公开主页的“赞”标签：能复用整页交互，但还会读取资料、卡片和统计；专用列表只复用活动协议和条目，减少无关请求。
-- 按通知类型向普通分页接口传 filter_by_types：看似能让服务器分页，但上游控制器仅在 recent 分支使用类型筛选；recent 会更改 last_seen 且不是完整分页。使用完整分页和明确类型分组。
+- 按通知类型向普通分页接口传 filter_by_types，可减少空组扫描。本功能立项时上游仅在 recent 分支支持此参数，该模式可能更新 last_seen，也不提供完整历史。普通接口后来支持按类型分页，本客户端仍用一份完整分页结果支持四个分组共享加载和已读状态。
 - 用当前一页做分组：实现简单、切换快，但回复或赞可能在后续页，必须保留继续加载能力。
 
 ## Testing

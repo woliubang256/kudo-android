@@ -3,6 +3,7 @@ package com.kudo.android
 import com.kudo.android.data.*
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.*
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -110,20 +111,75 @@ class AccountNoticesTest {
         assertTrue(NoticeGroup.ALL.includes(notice(999)))
         assertEquals("member", notice(2).actor?.username)
     }
+    @Test fun firstPageWorksWhenServerRejectsAnyOffsetParameter() = runBlocking {
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = if (request.path == "/notifications?limit=30") {
+                MockResponse().setBody("""{"notifications":[{"id":7,"notification_type":2,"data":{}}]}""")
+            } else {
+                MockResponse().setResponseCode(400).setBody("""{"errors":["您为请求提供了无效参数：offset"],"error_type":"invalid_parameters"}""")
+            }
+        }
+        try {
+            val repository = CommunityRepository(DiscourseClient(EmptyNoticeCookies, server.url("/")))
+            assertEquals(7, repository.noticePage().notices.single().id)
+        } finally { server.shutdown() }
+    }
+
+    @Test fun cursorControlsPaginationEvenWhenThePageIsEmptyOrFull() = runBlocking {
+        val server = MockWebServer()
+        val next = "/notifications?username=fixture&before_created_at=2026-12-05T12%3A34%3A56.123456Z&before_id=8000000000&limit=30"
+        try {
+            val repository = CommunityRepository(DiscourseClient(EmptyNoticeCookies, server.url("/")))
+            server.enqueue(MockResponse().setBody(JSONObject().put("notifications", JSONArray())
+                .put("load_more_notifications", next).toString()))
+            val first = repository.noticePage()
+            assertTrue(first.notices.isEmpty())
+            assertNotNull(first.next)
+            assertEquals("/notifications?limit=30", server.takeRequest().path)
+
+            val rows = (1..30).joinToString(",") { """{"id":$it,"notification_type":2,"data":{}}""" }
+            server.enqueue(MockResponse().setBody("""{"notifications":[$rows]}"""))
+            val last = repository.noticePage(first.next)
+            assertEquals(30, last.notices.size)
+            assertNull(last.next)
+            assertEquals(next, server.takeRequest().path)
+        } finally { server.shutdown() }
+    }
+
     @Test fun inaccessibleRowsDoNotPrematurelyEndPaginationAndRecentModeIsNeverUsed() = runBlocking {
         val server = MockWebServer()
-        val cookies = object : SessionCookies { override fun get(url: String) = ""; override fun set(url: String, cookie: String) {} }
         try {
-            val repository = CommunityRepository(DiscourseClient(cookies, server.url("/")))
+            val repository = CommunityRepository(DiscourseClient(EmptyNoticeCookies, server.url("/")))
             server.enqueue(MockResponse().setBody("""{"notifications":[],"total_rows_notifications":31,"load_more_notifications":"/notifications?offset=30&limit=30"}"""))
-            val first = repository.noticePage(0)
+            val first = repository.noticePage()
             assertNotNull(first.next)
-            assertEquals("/notifications?offset=0&limit=30", server.takeRequest().path)
+            assertEquals("/notifications?limit=30", server.takeRequest().path)
             server.enqueue(MockResponse().setBody("""{"notifications":[{"id":2,"notification_type":25,"data":{}}],"total_rows_notifications":31,"load_more_notifications":"/notifications?offset=60&limit=30"}"""))
-            val last = repository.noticePage(30, first.next)
+            val last = repository.noticePage(first.next)
             assertNull(last.next)
             assertTrue(NoticeGroup.LIKES.includes(last.notices.single()))
             assertEquals("/notifications?offset=30&limit=30", server.takeRequest().path)
         } finally { server.shutdown() }
+    }
+
+    @Test fun repeatedOrUnexpectedContinuationLinksAreNotFollowed() = runBlocking {
+        val server = MockWebServer()
+        val cursor = "/notifications?before_id=7&before_created_at=2026-12-05T00%3A00%3A00Z"
+        try {
+            val repository = CommunityRepository(DiscourseClient(EmptyNoticeCookies, server.url("/")))
+            for (link in listOf(server.url(cursor).toString(), "https://outside.test$cursor", "/latest?before_id=7",
+                "/notifications?recent=true", "/notifications?limit=30")) {
+                server.enqueue(MockResponse().setBody(JSONObject().put("notifications", JSONArray())
+                    .put("load_more_notifications", link).toString()))
+                assertNull(repository.noticePage(cursor).next)
+                assertEquals(cursor, server.takeRequest().path)
+            }
+        } finally { server.shutdown() }
+    }
+
+    private object EmptyNoticeCookies : SessionCookies {
+        override fun get(url: String) = ""
+        override fun set(url: String, cookie: String) = Unit
     }
 }

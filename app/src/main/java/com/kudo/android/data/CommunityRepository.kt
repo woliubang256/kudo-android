@@ -169,7 +169,6 @@ class CommunityRepository(val client: DiscourseClient) {
         }.filter { it.topicId > 0 }
         return result to !list?.text("more_bookmarks_url").isNullOrBlank()
     }
-    suspend fun notifications(offset: Int): List<Notice> = DiscourseParser.notices(client.get("/notifications", mapOf("offset" to offset.toString(), "limit" to "30")))
     suspend fun readNotification(id: Int? = null) { client.write("PUT", "/notifications/mark-read", id?.let { mapOf("id" to it.toString()) } ?: emptyMap()) }
     suspend fun publish(raw: String, title: String?, categoryId: Int?, topicId: Int?, replyTo: Int?, tags: List<String> = emptyList()): PublishResult {
         val fields = mutableMapOf("raw" to raw)

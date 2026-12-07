@@ -136,7 +136,7 @@ internal fun MemberNotificationsScreen(vm: AccountViewModel, login: () -> Unit, 
                     }
                 }
                 if (vm.noticesLoading) item { LoadingRow() }
-                vm.noticesError?.let { item { ErrorState(it, { vm.loadNotices(vm.notices.isNotEmpty()) }, login) } }
+                vm.noticesError?.let { item { ErrorState(it, vm::retryNotices, login) } }
                 if (!vm.noticesLoading && vm.noticesError == null && notices.isEmpty()) item {
                     EmptyState(if (vm.hasMoreNotices) "当前批次暂无${group.title}" else "暂时没有${group.title}",
                         if (vm.hasMoreNotices) "可以继续加载更早的通知。" else "新的社区回应会出现在这里。", Icons.Rounded.NotificationsNone)

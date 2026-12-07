@@ -39,8 +39,8 @@ class AccountViewModel(
     var savedLoading by mutableStateOf(false); private set
     var hasMoreSaved by mutableStateOf(false); private set
     private var savedPage = 0
-    private var noticeOffset = 0
     private var noticeNext: String? = null
+    private var retryNoticePage = false
     private var sessionEpoch = 0
     private val messages = Channel<String>(Channel.BUFFERED)
     private var noticeJob: Job? = null
@@ -60,7 +60,7 @@ class AccountViewModel(
             noticeJob?.cancel(); savedJob?.cancel()
             notices = emptyList(); saved = emptyList()
             noticesError = null; savedError = null; noticesLoading = false; savedLoading = false
-            hasMoreNotices = true; noticesLoaded = false; hasMoreSaved = false; noticeOffset = 0; noticeNext = null; savedPage = 0
+            hasMoreNotices = true; noticesLoaded = false; hasMoreSaved = false; noticeNext = null; retryNoticePage = false; savedPage = 0
             notificationJob?.cancel(); countJob?.cancel()
             notificationJob = null; countJob = null
         }
@@ -145,24 +145,27 @@ class AccountViewModel(
     }
     fun loadNotices(more: Boolean = false) {
         if (user == null || noticesLoading) return
+        val next = if (more) noticeNext ?: return else null
         val epoch = sessionEpoch
         noticesLoading = true; noticesError = null
-        val offset = if (more) noticeOffset else 0
+        retryNoticePage = more
         val requestedRevision = ledger.revision
         noticeJob = viewModelScope.launch {
             try {
-                val page = withContext(Dispatchers.IO) { repository.noticePage(offset, if (more) noticeNext else null) }
+                val page = withContext(Dispatchers.IO) { repository.noticePage(next) }
                 if (epoch == sessionEpoch) {
                     val reconciled = ledger.reconcilePage(page.notices, requestedRevision)
                     reconciled.forEach(delivery::correlate)
                     notices = (if (more) notices + reconciled else reconciled).distinctBy(Notice::id)
                         .map { notice -> ledger.reads[notice.id]?.let { notice.copy(read = it) } ?: notice }
-                    hasMoreNotices = page.next != null; noticeNext = page.next; noticeOffset = offset + 30; noticesLoaded = true
+                    hasMoreNotices = page.next != null; noticeNext = page.next; noticesLoaded = true
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) { if (epoch == sessionEpoch) noticesError = e }
             finally { if (epoch == sessionEpoch) noticesLoading = false }
         }
     }
+    fun retryNotices() = loadNotices(retryNoticePage)
+
     fun markRead(id: Int? = null) {
         if (user == null) return
         if (id != null && (ledger.reads[id] == true || notices.firstOrNull { it.id == id }?.read == true)) return
@@ -210,12 +213,12 @@ class AccountViewModel(
         viewModelScope.launch {
             try {
                 var next: String? = null
-                for (pageIndex in 0..2) {
-                    val page = withContext(Dispatchers.IO) { repository.noticePage(pageIndex * 30, next) }
+                repeat(3) {
+                    val page = withContext(Dispatchers.IO) { repository.noticePage(next) }
                     if (epoch != sessionEpoch) return@launch
                     page.notices.forEach(delivery::correlate)
                     page.notices.firstOrNull(::matches)?.let { markRead(it.id); return@launch }
-                    next = page.next ?: break
+                    next = page.next ?: return@launch
                 }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }

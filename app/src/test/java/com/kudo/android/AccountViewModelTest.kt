@@ -89,4 +89,43 @@ class AccountViewModelTest {
             assertNull("退出登录后，较早的会话检查不得重新写回用户", vm.user)
         } finally { vm.viewModelScope.cancel(); server.shutdown(); Dispatchers.resetMain() }
     }
+
+    @Test fun notificationRetryKeepsTheFailedRequestInsteadOfGuessingFromVisibleRows() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        MockWebServer().use { server ->
+            server.start()
+            val first = "/notifications?limit=30"
+            val next = "/notifications?before_id=7&before_created_at=2026-12-05T00%3A00%3A00Z"
+            server.enqueue(MockResponse().setBody("""{"current_user":{"id":7,"username":"fixture"}}"""))
+            val vm = AccountViewModel(CommunityRepository(DiscourseClient(NoCookies, server.url("/"))), {}, {})
+            suspend fun finishRequest() = vm.viewModelScope.coroutineContext.job.children.toList().joinAll()
+            try {
+                finishRequest()
+                assertEquals("/session/current.json", server.takeRequest().path)
+                server.enqueue(MockResponse().setBody("""{"notifications":[],"load_more_notifications":"$next"}"""))
+                vm.loadNotices(); finishRequest()
+                assertEquals(first, server.takeRequest().path)
+                assertTrue(vm.notices.isEmpty())
+
+                server.enqueue(MockResponse().setResponseCode(500))
+                vm.loadNotices(more = true); finishRequest()
+                assertEquals(next, server.takeRequest().path)
+                assertNotNull(vm.noticesError)
+                server.enqueue(MockResponse().setBody("""{"notifications":[{"id":6,"data":{}}]}"""))
+                vm.retryNotices(); finishRequest()
+                assertEquals(next, server.takeRequest().path)
+                assertEquals(6, vm.notices.single().id)
+
+                server.enqueue(MockResponse().setResponseCode(500))
+                vm.loadNotices(); finishRequest()
+                assertEquals(first, server.takeRequest().path)
+                assertNotNull(vm.noticesError)
+                server.enqueue(MockResponse().setBody("""{"notifications":[{"id":8,"data":{}}]}"""))
+                vm.retryNotices(); finishRequest()
+                assertEquals(first, server.takeRequest().path)
+                assertEquals(8, vm.notices.single().id)
+                assertFalse(vm.hasMoreNotices)
+            } finally { vm.viewModelScope.cancel(); Dispatchers.resetMain() }
+        }
+    }
 }

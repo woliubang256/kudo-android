@@ -55,9 +55,9 @@ class MemberAccountUiTest {
                 "/notifications/mark-read" -> "{}"
                 "/badges.json" -> """{"badges":[{"id":1,"name":"欢迎","icon":"heart","badge_type_id":3},{"id":3,"name":"编辑者","icon":"pencil","badge_type_id":2,"long_description":"<p>编辑帖子即可获得。</p>"}]}"""
                 "/user-badges/fixture.json" -> """{"user_badges":[{"id":91,"badge_id":3,"granted_at":"2026-10-01T00:00:00Z"}]}"""
-                "/notifications" -> noticesFixture ?: if (request.url.queryParameter("offset") == "30")
-                    """{"notifications":[{"id":31,"notification_type":25,"data":{"title":"后页回应","display_username":"fixture"}}],"total_rows_notifications":31}"""
-                    else """{"notifications":[${(1..30).joinToString(",") { """{"id":$it,"notification_type":2,"data":{"title":"回复夹具$it","display_username":"fixture"}}""" }}],"total_rows_notifications":31,"load_more_notifications":"/notifications?offset=30&limit=30"}"""
+                "/notifications" -> noticesFixture ?: if (request.url.queryParameter("before_id") == "1")
+                    """{"notifications":[{"id":31,"notification_type":25,"data":{"title":"后页回应","display_username":"fixture"}}]}"""
+                    else """{"notifications":[${(1..30).joinToString(",") { """{"id":$it,"notification_type":2,"data":{"title":"回复夹具$it","display_username":"fixture"}}""" }}],"load_more_notifications":"/notifications?before_id=1&before_created_at=2026-12-05T00%3A00%3A00Z&limit=30"}"""
                 else -> error("Unexpected fixture endpoint ${request.url.encodedPath}")
             }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
