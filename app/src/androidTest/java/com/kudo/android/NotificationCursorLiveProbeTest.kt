@@ -9,10 +9,17 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kudo.android.data.ApiFailure
 import com.kudo.android.data.DisplaySettings
+import com.kudo.android.data.DiscourseMessageBus
+import com.kudo.android.data.noticePage
 import com.kudo.android.ui.account.AccountViewModel
 import com.kudo.android.ui.account.NotificationsScreen
 import com.kudo.android.ui.theme.KudoTheme
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -60,5 +67,28 @@ class NotificationCursorLiveProbeTest {
         val error = vm.noticesError
         val failure = (error as? ApiFailure)?.kind ?: error?.javaClass?.simpleName
         assertTrue("Notification load failed: $failure", vm.noticesLoaded && error == null)
+    }
+
+    @Test fun signedInMessageBusReceivesTheNewNotificationSummary() = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("notificationSummaryLive") == "true")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val app = (context.applicationContext as KudoApplication).container
+        withTimeout(40_000) {
+            val member = app.repository.currentUser() ?: error("The development app needs a signed-in session")
+            val bus = DiscourseMessageBus(app.client, userAgent = app.userAgent, route = app.network::client)
+            val summary = async {
+                bus.notifications(member).first { batch -> batch.snapshots.any { it.listState != null } }
+            }
+            // Ordinary list reads publish the current summary without marking any notification read.
+            delay(2_000)
+            app.repository.noticePage()
+            if (!summary.isCompleted) {
+                delay(3_000)
+                app.repository.noticePage()
+            }
+            val state = summary.await().snapshots.firstNotNullOf { it.listState }
+            assertNotNull(state.unseen)
+            println("Notification summary verified: hasSeenId=${state.seenId != null}, hasGroupedUnread=${state.unreadByType != null}")
+        }
     }
 }

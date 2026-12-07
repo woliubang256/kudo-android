@@ -12,6 +12,8 @@ Background MessageBus polling treats one Cloudflare challenge as transient: it b
 
 DiscourseMessageBus共享同一长轮询实现，FeedUpdates与NotificationUpdates各自拥有频道游标和取消作用域。通知订阅使用会话notification_channel_position，并订阅论坛及聊天提醒；NotificationCursors在游标之后解析计数、last_notification、recent与目标字段，忽略其他账号频道和重复游标，接受服务端重置头。首次成功轮询标记initial，重连保留游标并标记reconnect，供账号层建立历史基线和补齐状态。
 
+[实时通知摘要同步](../bug-fix/2026-12-07-notification-summary-sync.md)扩展新版摘要解析和旧版兼容。传输仍负责游标与独立提醒，账号层依据摘要变化读取完整通知页。
+
 推送客户端仍无Cookie、不重定向、不共享主站拦截器，凭据只来自同源HTML的共享会话键。会话解析增加后台总未读和通知频道位置，Notice保留聊天频道与消息ID；缺失字段兼容旧接口和夹具。当前传输契约不改变首页可见性控制。
 
 ## Related decisions

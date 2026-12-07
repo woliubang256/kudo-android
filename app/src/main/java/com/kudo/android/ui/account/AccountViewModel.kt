@@ -40,10 +40,14 @@ class AccountViewModel(
     var hasMoreSaved by mutableStateOf(false); private set
     private var savedPage = 0
     private var noticeNext: String? = null
+    private var loadedNoticePages = 0
     private var retryNoticePage = false
+    private var noticeListState: NotificationListState? = null
+    private var noticeSyncPending = false
     private var sessionEpoch = 0
     private val messages = Channel<String>(Channel.BUFFERED)
     private var noticeJob: Job? = null
+    private var noticeSyncDelay: Job? = null
     private var savedJob: Job? = null
     private var notificationJob: Job? = null
     private var countJob: Job? = null
@@ -58,6 +62,7 @@ class AccountViewModel(
             if (sessionReady) repository.client.invalidateCookieRequests()
             sessionEpoch++
             noticeJob?.cancel(); savedJob?.cancel()
+            resetNoticeSync()
             notices = emptyList(); saved = emptyList()
             noticesError = null; savedError = null; noticesLoading = false; savedLoading = false
             hasMoreNotices = true; noticesLoaded = false; hasMoreSaved = false; noticeNext = null; retryNoticePage = false; savedPage = 0
@@ -80,10 +85,18 @@ class AccountViewModel(
                             user?.ignoredUsers.orEmpty().none { it.equals(alert.username, true) }
                         }
                         unreadCount = ledger.count
+                        var summaryChanged = false
                         batch.snapshots.forEach { snapshot ->
                             snapshot.notice?.let(delivery::correlate)
                             val readIds = snapshot.recent.filterValues { it }.keys
-                            delivery.readForum(readIds, snapshot.count == 0)
+                            val summary = snapshot.listState
+                            val allRead = if (summary == null) snapshot.count == 0
+                                else summary.unreadByType?.values?.all { it == 0 } == true
+                            delivery.readForum(readIds, allRead)
+                            if (summary != null && summary != noticeListState) {
+                                noticeListState = summary
+                                summaryChanged = true
+                            }
                             if (noticesLoaded) {
                                 val newest = snapshot.notice
                                 if (newest != null) notices = (listOf(newest) + notices.filterNot { it.id == newest.id })
@@ -91,6 +104,13 @@ class AccountViewModel(
                             }
                         }
                         alerts.forEach(delivery::show)
+                        val forumAlert = alerts.any { it.key.startsWith("/notification-alert/") }
+                        if (noticeListState != null && (summaryChanged || forumAlert || (batch.reconnect && !batch.initial))) {
+                            if (noticesLoaded || noticesLoading) {
+                                noticeSyncPending = true
+                                scheduleNoticeSync()
+                            }
+                        }
                         if ((batch.reconnect || alerts.isNotEmpty()) && batch.snapshots.none { it.count != null }) refreshNotificationCount()
                     }
                 } catch (e: CancellationException) {
@@ -143,26 +163,79 @@ class AccountViewModel(
             finally { categoriesLoading = false }
         }
     }
-    fun loadNotices(more: Boolean = false) {
+    fun loadNotices(more: Boolean = false) = loadNoticePages(more, sync = false)
+
+    private fun resetNoticeSync() {
+        noticeListState = null
+        loadedNoticePages = 0
+        noticeSyncPending = false
+        noticeSyncDelay?.cancel()
+        noticeSyncDelay = null
+    }
+
+    private fun scheduleNoticeSync() {
+        if (!noticeSyncPending || !noticesLoaded || noticesLoading || noticesError != null || noticeSyncDelay?.isActive == true) return
+        noticeSyncDelay = viewModelScope.launch {
+            delay(350)
+            noticeSyncDelay = null
+            if (noticeSyncPending && !noticesLoading && noticesError == null) {
+                noticeSyncPending = false
+                loadNoticePages(more = false, sync = true)
+            }
+        }
+    }
+
+    private fun loadNoticePages(more: Boolean, sync: Boolean) {
         if (user == null || noticesLoading) return
         val next = if (more) noticeNext ?: return else null
+        if (!more && !sync) {
+            noticeSyncPending = false
+            noticeSyncDelay?.cancel()
+            noticeSyncDelay = null
+        }
+        val pages = if (sync) loadedNoticePages.coerceAtLeast(1) else 1
         val epoch = sessionEpoch
         noticesLoading = true; noticesError = null
-        retryNoticePage = more
+        if (!sync) retryNoticePage = more
         val requestedRevision = ledger.revision
         noticeJob = viewModelScope.launch {
             try {
-                val page = withContext(Dispatchers.IO) { repository.noticePage(next) }
+                val page = withContext(Dispatchers.IO) { readNoticePages(next, pages) }
                 if (epoch == sessionEpoch) {
                     val reconciled = ledger.reconcilePage(page.notices, requestedRevision)
                     reconciled.forEach(delivery::correlate)
+                    if (noticeListState != null) {
+                        delivery.readForum(reconciled.filter { it.read }.map(Notice::id).toSet())
+                    }
                     notices = (if (more) notices + reconciled else reconciled).distinctBy(Notice::id)
                         .map { notice -> ledger.reads[notice.id]?.let { notice.copy(read = it) } ?: notice }
                     hasMoreNotices = page.next != null; noticeNext = page.next; noticesLoaded = true
+                    loadedNoticePages = (if (more) loadedNoticePages else 0) + page.count
                 }
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (epoch == sessionEpoch) noticesError = e }
-            finally { if (epoch == sessionEpoch) noticesLoading = false }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { if (epoch == sessionEpoch && !sync) noticesError = e }
+            finally {
+                if (epoch == sessionEpoch) {
+                    noticesLoading = false
+                    scheduleNoticeSync()
+                }
+            }
         }
+    }
+
+    private class LoadedNoticePages(val notices: List<Notice>, val next: String?, val count: Int)
+
+    private suspend fun readNoticePages(next: String?, count: Int): LoadedNoticePages {
+        var page = repository.noticePage(next)
+        val notices = page.notices.toMutableList()
+        var loaded = 1
+        while (loaded < count) {
+            val cursor = page.next ?: break
+            page = repository.noticePage(cursor)
+            notices += page.notices
+            loaded++
+        }
+        return LoadedNoticePages(notices, page.next, loaded)
     }
     fun retryNotices() = loadNotices(retryNoticePage)
 
@@ -196,7 +269,7 @@ class AccountViewModel(
                 val fresh = withContext(Dispatchers.IO) { repository.currentUser() }
                 if (epoch == sessionEpoch && fresh?.id == accountId) {
                     ledger.freshCount(fresh, revision); unreadCount = ledger.count
-                    if (unreadCount == 0) delivery.readForum(emptySet(), all = true)
+                    if (unreadCount == 0 && noticeListState == null) delivery.readForum(emptySet(), all = true)
                 }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
@@ -243,6 +316,7 @@ class AccountViewModel(
         repository.client.invalidateCookieRequests()
         sessionEpoch++
         notificationJob?.cancel(); countJob?.cancel(); noticeJob?.cancel(); savedJob?.cancel()
+        resetNoticeSync()
         notificationJob = null; countJob = null
         ledger.account(null); unreadCount = 0; delivery.account(null)
         checkingSession = true

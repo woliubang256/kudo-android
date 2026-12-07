@@ -13,7 +13,9 @@ data class NotificationTarget(val accountId: Int, val noticeId: Int? = null, val
 data class NotificationAlert(val key: String, val title: String, val body: String,
     val target: NotificationTarget, val username: String = "")
 
-data class NotificationSnapshot(val count: Int?, val notice: Notice?, val recent: Map<Int, Boolean>)
+data class NotificationListState(val unseen: Int?, val seenId: Long?, val unreadByType: Map<String, Int>?)
+data class NotificationSnapshot(val count: Int?, val notice: Notice?, val recent: Map<Int, Boolean>,
+    val listState: NotificationListState? = null)
 data class NotificationBatch(val snapshots: List<NotificationSnapshot> = emptyList(),
     val alerts: List<NotificationAlert> = emptyList(), val initial: Boolean = false, val reconnect: Boolean = false)
 
@@ -22,6 +24,19 @@ internal fun notificationCount(json: JSONObject): Int? =
         ?: (json.opt("unread_notifications") as? Number)?.toInt()?.coerceAtLeast(0)?.let {
             it + ((json.opt("unread_high_priority_notifications") as? Number)?.toInt()?.coerceAtLeast(0) ?: 0)
         }
+
+private fun notificationListState(data: JSONObject, count: Int?): NotificationListState? {
+    if (data.has("last_notification") || data.has("recent")) return null
+    val seenId = (data.opt("seen_notification_id") as? Number)?.toLong()?.takeIf { it >= 0 }
+    val unreadByType = data.optJSONObject("grouped_unread_notifications")?.let { grouped ->
+        val values = grouped.keys().asSequence().associateWith { key ->
+            (grouped.opt(key) as? Number)?.toInt()?.takeIf { it >= 0 }
+        }
+        if (values.values.any { it == null }) null else values.mapValues { it.value!! }
+    }
+    return if (count == null && seenId == null && unreadByType == null) null
+    else NotificationListState(count, seenId, unreadByType)
+}
 
 internal class NotificationCursors(private val user: Member) {
     val values = linkedMapOf("/notification/${user.id}" to user.notificationChannelPosition,
@@ -54,7 +69,8 @@ internal class NotificationCursors(private val user: Member) {
                         (pair.opt(1) as? Boolean)?.let { put(id, it) }
                     }
                 }
-                snapshots += NotificationSnapshot(notificationCount(data), notice, reads)
+                val count = notificationCount(data)
+                snapshots += NotificationSnapshot(count, notice, reads, notificationListState(data, count))
             } else {
                 val chat = channel.startsWith("/chat/")
                 alerts += NotificationAlert("$channel:$cursor",
