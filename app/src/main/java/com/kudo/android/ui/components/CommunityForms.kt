@@ -25,27 +25,28 @@ import com.kudo.android.ui.theme.Ink
 import com.kudo.android.ui.theme.LogoYellow
 
 @Composable
-internal fun CommunityIconButton(icon: ImageVector, description: String, action: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+internal fun CommunityIconButton(icon: ImageVector, description: String, action: () -> Unit, modifier: Modifier = Modifier,
+    enabled: Boolean = true, visuallyEnabled: Boolean = enabled) {
     if (LocalToolbarActions.current) {
-        TopBarIconButton(icon, description, action, modifier, enabled)
+        TopBarIconButton(icon, description, action, modifier, enabled, visuallyEnabled = visuallyEnabled)
         return
     }
     Box(modifier.size(48.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = action), contentAlignment = Alignment.Center) {
-        Icon(icon, description, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) .6f else .25f))
+        Icon(icon, description, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (visuallyEnabled) .6f else .25f))
     }
 }
 
 @Composable
 internal fun CommunityButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, compact: Boolean = false,
-    shape: Shape = CircleShape) {
+    shape: Shape = CircleShape, visuallyEnabled: Boolean = enabled) {
     if (LocalToolbarActions.current) {
-        TopBarTextButton(text, onClick, modifier, enabled)
+        TopBarTextButton(text, onClick, modifier, enabled, visuallyEnabled = visuallyEnabled)
         return
     }
-    Box(modifier.clip(shape).background(LogoYellow.copy(alpha = if (enabled) 1f else 0.18f))
+    Box(modifier.clip(shape).background(LogoYellow.copy(alpha = if (visuallyEnabled) 1f else 0.18f))
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .heightIn(min = if (compact) 36.dp else 48.dp).padding(horizontal = 18.dp, vertical = if (compact) 6.dp else 11.dp), contentAlignment = Alignment.Center) {
-        Text(text, color = if (enabled) Ink else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f), style = MaterialTheme.typography.bodyMedium)
+        Text(text, color = if (visuallyEnabled) Ink else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f), style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -99,12 +100,13 @@ internal fun CommunityCheckbox(checked: Boolean, change: (Boolean) -> Unit, enab
 }
 
 @Composable
-internal fun CommunitySwitch(checked: Boolean, change: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+internal fun CommunitySwitch(checked: Boolean, change: (Boolean) -> Unit, modifier: Modifier = Modifier,
+    enabled: Boolean = true, visuallyEnabled: Boolean = enabled) {
     val progress by animateFloatAsState(if (checked) 1f else 0f, tween(200), label = "switch-progress")
     val neutral = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)
     Box(modifier.size(48.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = change), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(42.dp, 26.dp)) {
-            val opacity = if (enabled) 1f else .4f
+            val opacity = if (visuallyEnabled) 1f else .4f
             drawRoundRect(lerp(neutral, LogoYellow, progress).copy(alpha = lerp(neutral, LogoYellow, progress).alpha * opacity),
                 cornerRadius = CornerRadius(13.dp.toPx()))
             drawCircle(Color.White.copy(alpha = opacity), radius = (7.dp + 4.dp * progress).toPx(),

@@ -93,7 +93,7 @@ internal fun DohSettingsScreen(network: DohNetwork, requests: RequestSettings, b
                                 color = if (state.error != null && state.effective) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         CommunitySwitch(configuration.enabled, { network.settings.update(configuration.copy(enabled = it)); network.refresh() },
-                            Modifier.testTag("doh-enabled"), enabled = !showing)
+                            Modifier.testTag("doh-enabled"), enabled = !showing, visuallyEnabled = true)
                     }
                 }
                 item { Text("加密解析并启用 ECH，用于原生页面与图片。网页登录与外链仍使用系统网络。",
@@ -109,7 +109,7 @@ internal fun DohSettingsScreen(network: DohNetwork, requests: RequestSettings, b
                         }
                         CommunitySwitch(configuration.vpnAutoSwitch, {
                             network.settings.update(configuration.copy(vpnAutoSwitch = it)); network.refresh()
-                        }, Modifier.testTag("doh-vpn-auto-switch"), enabled = !showing)
+                        }, Modifier.testTag("doh-vpn-auto-switch"), enabled = !showing, visuallyEnabled = true)
                     }
                 }
                 item {
@@ -124,12 +124,12 @@ internal fun DohSettingsScreen(network: DohNetwork, requests: RequestSettings, b
                             catch (_: Exception) { selectionFeedback = "优选失败，请检查网络后重试" }
                             finally { selecting = false }
                         }
-                    }, selecting = selecting, feedback = selectionFeedback, enabled = !showing)
+                    }, selecting = selecting, feedback = selectionFeedback, enabled = !showing, visuallyEnabled = true)
                 }
                 item {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { SectionLabel("服务器") }
-                        CommunityIconButton(Icons.Rounded.Add, "添加服务器", { edit(null) }, Modifier.testTag("doh-add"), enabled = !showing)
+                        CommunityIconButton(Icons.Rounded.Add, "添加服务器", { edit(null) }, Modifier.testTag("doh-add"), enabled = !showing, visuallyEnabled = true)
                     }
                 }
                 items(configuration.servers, key = { it.id }) { value ->
@@ -145,7 +145,7 @@ internal fun DohSettingsScreen(network: DohNetwork, requests: RequestSettings, b
                             }
                             CommunityIconButton(Icons.Rounded.MoreHoriz, "管理 ${value.name}", {
                                 serverId = value.id; mode = "actions"; panel.targetState = true
-                            }, enabled = !showing)
+                            }, enabled = !showing, visuallyEnabled = true)
                         }
                         if (checking == value) Row(Modifier.padding(start = 52.dp, end = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             CommunityLoadingIndicator(Modifier.size(16.dp))
@@ -158,7 +158,7 @@ internal fun DohSettingsScreen(network: DohNetwork, requests: RequestSettings, b
                 item { Text("自定义服务器需支持标准 DoH 和 HTTPS 记录；仅 DNS 查询成功不代表 ECH 可用。服务器可看到查询域名，登录凭据不会发送给解析服务器。",
                     Modifier.padding(horizontal = 9.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 item { SectionLabel("高级") }
-                item { RequestLimitsCard(limits, requests::update, { reset.targetState = true }, enabled = !showing) }
+                item { RequestLimitsCard(limits, requests::update, { reset.targetState = true }, enabled = !showing, visuallyEnabled = true) }
                 item { Text("接口与图片共用同一来源的请求额度。实时推送和文件下载独立控制；服务器返回限流时仍需等待。",
                     Modifier.padding(horizontal = 9.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }

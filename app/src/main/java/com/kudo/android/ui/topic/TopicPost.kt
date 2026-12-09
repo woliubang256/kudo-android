@@ -47,7 +47,8 @@ internal fun TopicPost(post: Post, detail: TopicDetail, state: TopicState, enabl
     originalRevealed: Boolean = false, revealOriginal: () -> Unit = {}, boost: (Post) -> Unit = {},
     vote: (Post, String, List<String>) -> Unit = { _, _, _ -> }, login: () -> Unit = {},
     onHeading: ((ArticleHeading, BringIntoViewRequester) -> Unit)? = null,
-    quote: ((Post, String) -> Unit)? = null, solution: (Post) -> Unit = {}, navigate: (Int) -> Unit = {}) {
+    quote: ((Post, String) -> Unit)? = null, solution: (Post) -> Unit = {}, navigate: (Int) -> Unit = {},
+    visuallyEnabled: Boolean = enabled) {
     if (post.isSystemAction) {
         TopicSystemAction(post, enabled && !state.loading, user)
         return
@@ -56,6 +57,8 @@ internal fun TopicPost(post: Post, detail: TopicDetail, state: TopicState, enabl
     val historyActions = LocalTopicActions.current
     var revealed by remember(post.id, ignoredUsers) { mutableStateOf(false) }
     val ignored = post.author.username.lowercase(Locale.ROOT) in ignoredUsers
+    // 图标亮度只跟随业务态，不跟随 IconButton 的 disabled 内容色（弹窗期间会被额外压暗）。
+    val iconAlpha = .75f * if (visuallyEnabled) 1f else .38f
     Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).testTag("post-${post.number}")) {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (ignored && !(if (post.number == 1) originalRevealed else revealed)) {
@@ -119,8 +122,7 @@ internal fun TopicPost(post: Post, detail: TopicDetail, state: TopicState, enabl
                 Box(Modifier.weight(1f)) { TopicReactionSummary(post, enabled && !state.loading, Modifier.widthIn(min = 48.dp)) }
                 if (showSolution) {
                     val selected = post.isSolution || post.canUnacceptSolution
-                    val solutionColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                        alpha = .75f * if (enabled) 1f else .38f)
+                    val solutionColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = iconAlpha)
                     Row(Modifier.clip(RoundedCornerShape(50)).clickable(enabled = canToggleSolution, role = Role.Button,
                         onClickLabel = if (selected) "取消第 ${post.number} 楼解决方案" else "选择第 ${post.number} 楼为解决方案") { solution(post) }
                         .heightIn(min = 48.dp).widthIn(min = 48.dp)
@@ -139,28 +141,29 @@ internal fun TopicPost(post: Post, detail: TopicDetail, state: TopicState, enabl
                 val actions = LocalTopicActions.current
                 TopicReactionButton(post, enabled && !state.loading && post.id !in state.busy && (state.viewerId == null || post.canReact),
                     choose = if (post.reactionsAvailable && detail.validReactions.isNotEmpty()) ({ choose(post) }) else null,
-                    click = { like(post) })
+                    click = { like(post) }, visuallyEnabled = visuallyEnabled)
                 if (state.viewerId != null && post.author.id == state.viewerId) {
                     IconButton(onClick = { actions.edit(detail.id, post) },
                         enabled = enabled && !state.loading && post.id !in state.busy && post.editableBy(state.viewerId),
                         modifier = Modifier.testTag("post-edit-${post.number}")) {
                         Icon(Icons.Rounded.Edit, "编辑第 ${post.number} 楼", Modifier.size(17.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f * LocalContentColor.current.alpha))
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = iconAlpha))
                     }
                 } else {
                     IconButton(onClick = { boost(post) }, enabled = enabled && !state.loading && post.id !in state.busy && (state.viewerId == null || post.canBoost)) {
                         Icon(CategoryIcons.get("rocket"), "Boost 此帖子", Modifier.size(17.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f * LocalContentColor.current.alpha))
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = iconAlpha))
                     }
                 }
                 IconButton(onClick = { reply(post) }, enabled = enabled && !detail.closed,
                     modifier = Modifier.size(48.dp).testTag("post-reply-${post.number}")) {
                     Icon(Icons.Rounded.ChatBubbleOutline, "回复第 ${post.number} 楼", Modifier.size(19.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f * LocalContentColor.current.alpha))
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = iconAlpha))
                 }
                 if (post.number != 1) IconButton(onClick = { actions.openReply(detail.id, post, bookmark) },
                     enabled = enabled && !state.loading && post.id !in state.busy, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.MoreHoriz, "更多操作", Modifier.size(20.dp))
+                    Icon(Icons.Rounded.MoreHoriz, "更多操作", Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = iconAlpha))
                 }
             }
             }

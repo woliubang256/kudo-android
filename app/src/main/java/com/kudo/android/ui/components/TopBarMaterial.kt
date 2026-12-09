@@ -120,13 +120,14 @@ internal fun TopBarIconButton(
     touchSize: Dp = 48.dp,
     visualSize: Dp = 40.dp,
     iconSize: Dp = 23.dp,
+    visuallyEnabled: Boolean = enabled,
 ) {
     if (backdrop != null) {
         Box(modifier.size(touchSize).clickable(interactionSource = null, indication = null,
             enabled = enabled, role = Role.Button, onClick = action),
             contentAlignment = Alignment.Center) {
             LiquidButton(action, backdrop, LocalDisplaySettings.current.glass, Modifier.size(visualSize),
-                enabled = enabled, contentColor = tint, contentPadding = PaddingValues(0.dp),
+                enabled = enabled, visuallyEnabled = visuallyEnabled, contentColor = tint, contentPadding = PaddingValues(0.dp),
                 surfaceColor = MaterialTheme.colorScheme.surface.copy(alpha = .3f), minimumHeight = visualSize) {
                 Icon(icon, description, Modifier.size(iconSize))
             }
@@ -135,19 +136,20 @@ internal fun TopBarIconButton(
         Box(modifier.size(touchSize).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = action), contentAlignment = Alignment.Center) {
             Box(Modifier.size(visualSize).clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .85f)), contentAlignment = Alignment.Center) {
-                Icon(icon, description, Modifier.size(iconSize), tint = tint.copy(alpha = if (enabled) 1f else .38f))
+                Icon(icon, description, Modifier.size(iconSize), tint = tint.copy(alpha = if (visuallyEnabled) 1f else .38f))
             }
         }
     }
 }
 
 @Composable
-internal fun TopBarTextButton(text: String, action: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+internal fun TopBarTextButton(text: String, action: () -> Unit, modifier: Modifier = Modifier,
+    enabled: Boolean = true, visuallyEnabled: Boolean = enabled) {
     val backdrop = LocalToolbarBackdrop.current
     if (backdrop != null) {
         Box(modifier.height(48.dp), contentAlignment = Alignment.Center) {
             LiquidButton(action, backdrop, LocalDisplaySettings.current.glass, Modifier.height(40.dp),
-                enabled = enabled, minimumHeight = 40.dp, tint = LogoYellow, contentColor = Ink) {
+                enabled = enabled, visuallyEnabled = visuallyEnabled, minimumHeight = 40.dp, tint = LogoYellow, contentColor = Ink) {
                 Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
         }
@@ -155,9 +157,9 @@ internal fun TopBarTextButton(text: String, action: () -> Unit, modifier: Modifi
         Box(modifier.height(48.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = action),
             contentAlignment = Alignment.Center) {
             Box(Modifier.height(40.dp).clip(CircleShape)
-                .background(LogoYellow.copy(alpha = if (enabled) 1f else .18f))
+                .background(LogoYellow.copy(alpha = if (visuallyEnabled) 1f else .18f))
                 .padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
-                Text(text, color = Ink.copy(alpha = if (enabled) 1f else .38f), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                Text(text, color = Ink.copy(alpha = if (visuallyEnabled) 1f else .38f), style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
         }
     }
