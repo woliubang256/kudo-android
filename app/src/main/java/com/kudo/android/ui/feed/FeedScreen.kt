@@ -75,44 +75,65 @@ fun FeedScreen(state: FeedState, user: Member?, select: (String) -> Unit, refres
         CategoryFeedScreen(category, state, user, select, refresh, more, openTopic, openUser, search, login, back, modifier, listStyle, pages, createTopic, glass)
         return
     }
-    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    val store = LocalTabNavigationStore.current
+    val savedHeaderLimit = store?.offset("home:header:limit")?.takeIf { it < 0f } ?: -Float.MAX_VALUE
+    val topAppBarState = rememberTopAppBarState(
+        initialHeightOffsetLimit = savedHeaderLimit,
+        initialHeightOffset = store?.offset("home:header:heightOffset") ?: 0f,
+        initialContentOffset = store?.offset("home:header:contentOffset") ?: 0f
+    )
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(state = topAppBarState, reverseLayout = false)
     val resetHeader = { scrollBehavior.state.heightOffset = 0f; scrollBehavior.state.contentOffset = 0f }
     val backdrop = rememberLayerBackdrop()
     val surface = MaterialTheme.colorScheme.surface
     val canBlur = glass != GlassMode.TRANSLUCENT && Build.VERSION.SDK_INT >= 31
     val canRefract = glass == GlassMode.LIQUID && Build.VERSION.SDK_INT >= 33
-    var headerHeight by rememberSaveable { mutableIntStateOf(0) }
+    var headerHeight by rememberSaveable { mutableIntStateOf(store?.height("home:header") ?: 0) }
     val contentTopPadding = with(LocalDensity.current) { headerHeight.toDp() }
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).nestedScroll(scrollBehavior.nestedScrollConnection)) {
         val tabs = normalizeHomeTabs(homeTabs ?: defaultHomeTabs(user != null), user != null).map {
             it.key to if (it.key == FeedFilter.NEW.value && state.newCount != null) "新 (${state.newCount})" else it.label
         }
         key(user?.id, user?.unifiedNew) {
-            val pager = rememberPagerState(initialPage = tabs.indexOfFirst { it.first == state.filter }.coerceAtLeast(0), pageCount = { tabs.size })
+            val savedPage = store?.page("home")
+            val initialPagerPage = savedPage?.takeIf { it < tabs.size }
+                ?: tabs.indexOfFirst { it.first == state.filter }.coerceAtLeast(0)
+            val pager = rememberPagerState(initialPage = initialPagerPage, pageCount = { tabs.size })
             val scope = rememberCoroutineScope()
             val currentSelect by rememberUpdatedState(select)
             val currentCategories by rememberUpdatedState(categories)
             var directoryVisited by rememberSaveable { mutableStateOf(false) }
+            DisposableEffect(store) {
+                onDispose {
+                    store?.savePage("home", pager.settledPage)
+                    store?.saveOffset("home:header:heightOffset", scrollBehavior.state.heightOffset)
+                    store?.saveOffset("home:header:contentOffset", scrollBehavior.state.contentOffset)
+                    store?.saveOffset("home:header:limit", scrollBehavior.state.heightOffsetLimit)
+                }
+            }
+            val mountedRevision = remember(store) { store?.revision(0) ?: 0L }
+            LaunchedEffect(store?.revision(0) ?: 0L) {
+                if ((store?.revision(0) ?: 0L) <= mountedRevision) return@LaunchedEffect
+                resetHeader()
+                pager.scrollToPage(tabs.indexOfFirst { it.first == state.filter }.coerceAtLeast(0))
+                refresh()
+            }
             LaunchedEffect(pager, tabs.map { it.first }) {
-                val selectedIndex = tabs.indexOfFirst { it.first == state.filter }.coerceAtLeast(0)
-                if (pager.currentPage != selectedIndex) pager.scrollToPage(selectedIndex)
-                var previousPage = pager.settledPage
                 snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { index ->
                     val value = tabs.getOrNull(index)?.first ?: return@collect
                     if (value == "categories") {
                         if (homeTabs != null) currentSelect(value)
                         currentCategories()
                     } else currentSelect(value)
-                    if (index != previousPage) {
-                        scrollBehavior.state.heightOffset = 0f
-                        scrollBehavior.state.contentOffset = 0f
-                    }
-                    previousPage = index
                 }
             }
+            var previousFilter by remember(user?.id, user?.unifiedNew) { mutableStateOf(state.filter) }
             LaunchedEffect(state.filter) {
                 val index = tabs.indexOfFirst { it.first == state.filter }
-                if (index >= 0 && pager.currentPage != index && !pager.isScrollInProgress) pager.scrollToPage(index)
+                if (state.filter != previousFilter && index >= 0 && pager.currentPage != index && !pager.isScrollInProgress) {
+                    pager.scrollToPage(index)
+                }
+                previousFilter = state.filter
             }
             HorizontalPager(pager, Modifier.fillMaxSize().layerBackdrop(backdrop).testTag("home-pager"), key = { tabs.getOrNull(it)?.first ?: "removed:$it" }) { index ->
                 val value = tabs.getOrNull(index)?.first ?: return@HorizontalPager
@@ -134,7 +155,10 @@ fun FeedScreen(state: FeedState, user: Member?, select: (String) -> Unit, refres
                         }, contentTopPadding = contentTopPadding)
                 }
             }
-            Column(Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }
+            Column(Modifier.fillMaxWidth().onSizeChanged { size ->
+                headerHeight = size.height
+                store?.saveHeight("home:header", size.height)
+            }
                 .drawPlainBackdrop(backdrop, shape = { RoundedCornerShape(0.dp) }, effects = {
                     val collapsed = scrollBehavior.state.collapsedFraction
                     if (canBlur && collapsed > 0f) { vibrancy(); blur(4.dp.toPx() * collapsed) }
@@ -145,7 +169,9 @@ fun FeedScreen(state: FeedState, user: Member?, select: (String) -> Unit, refres
                 }).testTag("home-header").statusBarsPadding()) {
                 Row(Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
                     val placeable = measurable.measure(constraints)
-                    scrollBehavior.state.heightOffsetLimit = -placeable.height.toFloat()
+                    val limit = -placeable.height.toFloat()
+                    scrollBehavior.state.heightOffsetLimit = limit
+                    scrollBehavior.state.heightOffset = scrollBehavior.state.heightOffset.coerceIn(limit, 0f)
                     val offset = scrollBehavior.state.heightOffset.roundToInt()
                     layout(placeable.width, (placeable.height + offset).coerceAtLeast(0)) { placeable.placeRelative(0, offset) }
                 }.padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -185,8 +211,10 @@ internal fun FeedPage(state: FeedState, active: Boolean, scrollToTop: () -> Unit
     expandHeader: suspend () -> Unit = { scrollToTop() }, contentTopPadding: Dp = 0.dp) {
     val ignored = com.kudo.android.ui.topic.LocalIgnoredUsers.current
     val visibleTopics = state.topics.filterNot { it.author?.username?.lowercase(java.util.Locale.ROOT) in ignored }
-        val listState = rememberLazyListState()
+        val store = LocalTabNavigationStore.current
         val scrollContext = "${state.accountId}:${state.filter}"
+        val savedPosition = store?.position(scrollContext)
+        val listState = rememberLazyListState(savedPosition?.first ?: 0, savedPosition?.second ?: 0)
         var previousContext by rememberSaveable { mutableStateOf(scrollContext) }
         var consumedScrollRequest by rememberSaveable { mutableLongStateOf(0L) }
         LaunchedEffect(scrollContext, state.scrollToTopRequest) {
@@ -195,6 +223,29 @@ internal fun FeedPage(state: FeedState, active: Boolean, scrollToTop: () -> Unit
                 scrollToTop()
                 previousContext = scrollContext
                 consumedScrollRequest = state.scrollToTopRequest
+            }
+        }
+        val restoreIndex = savedPosition?.first ?: 0
+        val restoreOffset = savedPosition?.second ?: 0
+        var restored by remember { mutableStateOf(false) }
+        LaunchedEffect(visibleTopics.size, restoreIndex) {
+            if (!restored && restoreIndex > 0 && visibleTopics.size > restoreIndex) {
+                listState.scrollToItem(restoreIndex, restoreOffset)
+                restored = true
+            }
+        }
+        val mountedRevision = remember(store) { store?.revision(0) ?: 0L }
+        LaunchedEffect(store?.revision(0) ?: 0L) {
+            if ((store?.revision(0) ?: 0L) > mountedRevision) {
+                listState.scrollToItem(0)
+                restored = true
+            }
+        }
+        DisposableEffect(store, scrollContext) {
+            onDispose {
+                if (store != null && listState.firstVisibleItemIndex > 0) {
+                    store.savePosition(scrollContext, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                }
             }
         }
         val nearEnd by remember { derivedStateOf { val info = listState.layoutInfo; info.totalItemsCount > 3 && (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 3 } }

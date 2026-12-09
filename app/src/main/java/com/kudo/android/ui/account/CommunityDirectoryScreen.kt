@@ -55,15 +55,18 @@ import com.kyant.backdrop.effects.vibrancy
 @Composable
 internal fun CommunityDirectoryHost(model: CommunityDirectoryViewModel, accountId: Int?, sessionReady: Boolean,
     login: () -> Unit, openCategory: (Category) -> Unit, openTag: (TopicTag) -> Unit,
-    openWeb: (String) -> Unit, inHome: Boolean = false, active: Boolean = true) {
+    openWeb: (String) -> Unit, inHome: Boolean = false, active: Boolean = true,
+    initialExpanded: String? = null, routeMode: Boolean = false, back: () -> Unit = {},
+    openAll: ((String) -> Unit)? = null) {
     val state by model.state.collectAsStateWithLifecycle()
-    LaunchedEffect(accountId, sessionReady, active) {
+    LaunchedEffect(accountId) {
         model.useAccount(accountId)
-        if (sessionReady && active) model.loadIfStale()
+    }
+    LaunchedEffect(accountId, sessionReady) {
+        if (sessionReady && active) model.load(refresh = false)
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         model.useAccount(accountId)
-        if (sessionReady && active) model.loadIfStale()
     }
     CommunityDirectoryScreen(state.forAccount(accountId).let { if (sessionReady) it else it.copy(loading = true) }, { model.load(refresh = true) }, login,
         { model.loadTags() }, { model.loadTags(refresh = true) }, openCategory, { entry ->
@@ -71,32 +74,62 @@ internal fun CommunityDirectoryHost(model: CommunityDirectoryViewModel, accountI
                 val username = state.directory?.username.orEmpty()
                 if (username.isNotBlank()) openWeb("https://linux.do/u/${Uri.encode(username)}/messages/tags/${Uri.encode(entry.tag.name)}")
             } else openTag(entry.tag)
-        }, inHome, parentActive = active)
+        }, inHome, parentActive = active, initialExpanded = initialExpanded, routeMode = routeMode,
+        back = back, openAll = openAll)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CommunityDirectoryScreen(state: CommunityDirectoryState, refresh: () -> Unit, login: () -> Unit,
     loadTags: () -> Unit, refreshTags: () -> Unit, openCategory: (Category) -> Unit, openTag: (DirectoryTag) -> Unit,
-    inHome: Boolean = false, parentActive: Boolean = true) {
+    inHome: Boolean = false, parentActive: Boolean = true, initialExpanded: String? = null,
+    routeMode: Boolean = false, back: () -> Unit = {}, openAll: ((String) -> Unit)? = null) {
     val tabs = listOf("categories", "tags")
-    val pager = key(state.accountId) { rememberPagerState(pageCount = { tabs.size }) }
+    val store = LocalTabNavigationStore.current
+    val scopeKey = (if (inHome) "directory-home" else "directory-tab") + if (routeMode) "-all" else ""
+    val savedPagerPage = if (initialExpanded != null) tabs.indexOf(initialExpanded).coerceAtLeast(0)
+        else store?.page("$scopeKey:pager") ?: 0
+    val pager = key(state.accountId) { rememberPagerState(initialPage = savedPagerPage.coerceAtMost(tabs.lastIndex), pageCount = { tabs.size }) }
     val scope = rememberCoroutineScope()
     val tab = tabs[pager.currentPage]
-    var allCategories by rememberSaveable(state.accountId) { mutableStateOf(false) }
-    var allTags by rememberSaveable(state.accountId) { mutableStateOf(false) }
+    // 路由展开态两类目录都处于完整列表，切页时不回到侧栏；非路由模式保持原有局部展开
+    var allCategories by rememberSaveable(state.accountId) { mutableStateOf(routeMode || initialExpanded == "categories") }
+    var allTags by rememberSaveable(state.accountId) { mutableStateOf(routeMode || initialExpanded == "tags") }
     var tagQuery by rememberSaveable(state.accountId) { mutableStateOf("") }
-    val sidebarCategoriesScroll = key(state.accountId) { rememberLazyListState() }
-    val allCategoriesScroll = key(state.accountId) { rememberLazyListState() }
-    val sidebarTagsScroll = key(state.accountId) { rememberLazyGridState() }
-    val allTagsScroll = key(state.accountId) { rememberLazyGridState() }
+    val sidebarCategoriesScroll = key(state.accountId) { rememberLazyListState(store?.position("$scopeKey:categories:sidebar")?.first ?: 0, store?.position("$scopeKey:categories:sidebar")?.second ?: 0) }
+    val allCategoriesScroll = key(state.accountId) { rememberLazyListState(store?.position("$scopeKey:categories:all")?.first ?: 0, store?.position("$scopeKey:categories:all")?.second ?: 0) }
+    val sidebarTagsScroll = key(state.accountId) { rememberLazyGridState(store?.position("$scopeKey:tags:sidebar")?.first ?: 0, store?.position("$scopeKey:tags:sidebar")?.second ?: 0) }
+    val allTagsScroll = key(state.accountId) { rememberLazyGridState(store?.position("$scopeKey:tags:all")?.first ?: 0, store?.position("$scopeKey:tags:all")?.second ?: 0) }
+    DisposableEffect(store, scopeKey, state.accountId) {
+        onDispose {
+            if (store != null) {
+                store.savePage("$scopeKey:pager", pager.settledPage)
+                store.savePosition("$scopeKey:categories:sidebar", sidebarCategoriesScroll.firstVisibleItemIndex, sidebarCategoriesScroll.firstVisibleItemScrollOffset)
+                store.savePosition("$scopeKey:categories:all", allCategoriesScroll.firstVisibleItemIndex, allCategoriesScroll.firstVisibleItemScrollOffset)
+                store.savePosition("$scopeKey:tags:sidebar", sidebarTagsScroll.firstVisibleItemIndex, sidebarTagsScroll.firstVisibleItemScrollOffset)
+                store.savePosition("$scopeKey:tags:all", allTagsScroll.firstVisibleItemIndex, allTagsScroll.firstVisibleItemScrollOffset)
+            }
+        }
+    }
+    val mountedRevision = remember(store) { store?.revision(1) ?: 0L }
+    LaunchedEffect(store?.revision(1) ?: 0L) {
+        if (!inHome && !routeMode && (store?.revision(1) ?: 0L) > mountedRevision) {
+            sidebarCategoriesScroll.scrollToItem(0)
+            allCategoriesScroll.scrollToItem(0)
+            sidebarTagsScroll.scrollToItem(0)
+            allTagsScroll.scrollToItem(0)
+            refresh()
+        }
+    }
     val directory = state.directory
     val expanded = if (tab == "categories") allCategories else allTags
     fun collapse() {
+        // 路由展开态由 NavHost 统一返回，避免局部 BackHandler 与系统预测式返回竞争
+        if (routeMode) { back(); return }
         if (tab == "categories") allCategories = false
         else { allTags = false; tagQuery = "" }
     }
-    BackHandler(expanded, ::collapse)
+    BackHandler(expanded && !routeMode, ::collapse)
     LaunchedEffect(state.accountId, pager.settledPage, allTags, directory?.showTags, parentActive) {
         if (parentActive && pager.settledPage == 1 && allTags && directory?.showTags == true) loadTags()
     }
@@ -106,7 +139,7 @@ internal fun CommunityDirectoryScreen(state: CommunityDirectoryState, refresh: (
     val canBlur = glass != GlassMode.TRANSLUCENT && Build.VERSION.SDK_INT >= 31
     val canRefract = glass == GlassMode.LIQUID && Build.VERSION.SDK_INT >= 33
     val surface = MaterialTheme.colorScheme.surface
-    var toolbarHeight by remember { mutableIntStateOf(0) }
+    var toolbarHeight by remember { mutableIntStateOf(store?.height("$scopeKey:toolbar") ?: 0) }
     val toolbarPadding = with(LocalDensity.current) { toolbarHeight.toDp() }
     Box(Modifier.fillMaxSize().testTag("community-directory")) {
         Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(MaterialTheme.colorScheme.background)
@@ -132,7 +165,7 @@ internal fun CommunityDirectoryScreen(state: CommunityDirectoryState, refresh: (
                             state.loading, state.error, refresh, login, inHome = true,
                             scroll = if (allCategories) allCategoriesScroll else sidebarCategoriesScroll,
                             footer = if (allCategories || directory == null) null else ({
-                                DirectoryMoreRow("所有类别") { allCategories = true }
+                                DirectoryMoreRow("所有类别") { if (openAll != null) openAll("categories") else allCategories = true }
                             }), contentTopPadding = toolbarPadding, active = active, select = openCategory)
                     } else {
                         val groups = if (allTags) filterDirectoryTagGroups(state.tagGroups.orEmpty(), tagQuery)
@@ -168,7 +201,7 @@ internal fun CommunityDirectoryScreen(state: CommunityDirectoryState, refresh: (
                                     items(group.tags, key = { "$groupIndex:${it.tag.name}" }) { entry -> DirectoryTagCell(entry) { openTag(entry) } }
                                 }
                                 if (!allTags && directory?.showTags == true) item(key = "all-tags", span = { GridItemSpan(maxLineSpan) }) {
-                                    DirectoryMoreRow("所有标签") { allTags = true }
+                                    DirectoryMoreRow("所有标签") { if (openAll != null) openAll("tags") else allTags = true }
                                 }
                             }
                         }
@@ -176,7 +209,10 @@ internal fun CommunityDirectoryScreen(state: CommunityDirectoryState, refresh: (
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().onSizeChanged { toolbarHeight = it.height }
+        Column(Modifier.fillMaxWidth().onSizeChanged { size ->
+            toolbarHeight = size.height
+            if (!expanded || routeMode) store?.saveHeight("$scopeKey:toolbar", size.height)
+        }
             .drawPlainBackdrop(backdrop, shape = { RoundedCornerShape(0.dp) }, onDrawSurface = {
                 drawRect(surface.copy(alpha = if (canBlur) .2f else .94f))
             }, effects = {

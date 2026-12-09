@@ -46,22 +46,41 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 @Composable
 internal fun MemberNotificationsScreen(vm: AccountViewModel, login: () -> Unit, open: (Int, Int?) -> Unit,
     website: (String) -> Unit, privateMessages: () -> Unit, badges: (Int?) -> Unit, profile: (String) -> Unit) {
-    val pager = rememberPagerState(pageCount = { NoticeGroup.entries.size })
+    val store = LocalTabNavigationStore.current
+    val pager = rememberPagerState(initialPage = (store?.page("notifications") ?: 0).coerceAtMost(NoticeGroup.entries.lastIndex), pageCount = { NoticeGroup.entries.size })
     val scope = rememberCoroutineScope()
+    DisposableEffect(store) {
+        onDispose { store?.savePage("notifications", pager.settledPage) }
+    }
     val settings = LocalDisplaySettings.current
     val backdrop = rememberLayerBackdrop()
     val canBlur = settings.glass != GlassMode.TRANSLUCENT && Build.VERSION.SDK_INT >= 31
     val canRefract = settings.glass == GlassMode.LIQUID && Build.VERSION.SDK_INT >= 33
     val surface = MaterialTheme.colorScheme.surface
-    var toolbarHeight by remember { mutableIntStateOf(0) }
+    var toolbarHeight by remember { mutableIntStateOf(store?.height("notifications:toolbar") ?: 0) }
     val toolbarPadding = with(LocalDensity.current) { toolbarHeight.toDp() }
     Box(Modifier.fillMaxSize().semantics { paneTitle = "消息" }.testTag("member-notifications")) {
         HorizontalPager(pager, Modifier.fillMaxSize().layerBackdrop(backdrop).background(MaterialTheme.colorScheme.background)
             .testTag("notifications-content-backdrop")) { index ->
             val group = NoticeGroup.entries[index]
-            val scroll = rememberLazyListState()
+            val savedNotice = store?.position("notices:${group.name}")
+            val scroll = rememberLazyListState(savedNotice?.first ?: 0, savedNotice?.second ?: 0)
             val notices = vm.notices.filter(group::includes)
             var scanned by remember(group) { mutableIntStateOf(0) }
+            val mountedRevision = remember(store) { store?.revision(3) ?: 0L }
+            DisposableEffect(store, group) {
+                onDispose {
+                    if (store != null && scroll.firstVisibleItemIndex > 0) {
+                        store.savePosition("notices:${group.name}", scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset)
+                    }
+                }
+            }
+            LaunchedEffect(store?.revision(3) ?: 0L) {
+                if ((store?.revision(3) ?: 0L) > mountedRevision && pager.settledPage == index) {
+                    scroll.scrollToItem(0)
+                    vm.loadNotices()
+                }
+            }
             // Scan a few complete pages before offering explicit continuation, without fetching an entire account history.
             LaunchedEffect(pager.currentPage, vm.notices.size, vm.noticesLoading, vm.hasMoreNotices, vm.noticesError) {
                 if (pager.currentPage == index && notices.isEmpty() && vm.hasMoreNotices &&
@@ -148,7 +167,10 @@ internal fun MemberNotificationsScreen(vm: AccountViewModel, login: () -> Unit, 
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().onSizeChanged { toolbarHeight = it.height }
+        Box(Modifier.fillMaxWidth().onSizeChanged { size ->
+            toolbarHeight = size.height
+            store?.saveHeight("notifications:toolbar", size.height)
+        }
             .drawPlainBackdrop(backdrop, shape = { RoundedCornerShape(0.dp) }, onDrawSurface = {
                 drawRect(surface.copy(alpha = if (canBlur) .2f else .94f))
             }, effects = {
