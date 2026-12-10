@@ -12,7 +12,7 @@ Status: implemented
 
 普通头像统一请求尺寸桶（256px，超过时最多 512px），相同头像资产跨列表、楼层和主页复用同一个 Coil 内存项；高清请求使用相同资产的 256px 缓存作为占位。缓存身份由实际头像模板或动图地址决定，资源版本变化必须重新读取，不能仅以 username 作为图片身份。尺寸桶与占位复用由[头像展示](2026-10-08-avatar-presentation.md)承载，并先作为独立修复提交。
 
-既有 Navigation Compose 外层增加独立头像 SharedTransitionLayout，边界动画使用 360ms FastOutSlowIn。来源键包含回栈项、username 和可保存的头像实例标识，只有被点中的头像与公开主页匹配，同一作者其他实例不跟随。可点击来源节点在点击前就保持注册；主页目标节点持有同一 seed，不能等匹配成功才挂接 sharedElement，否则来源位置已经丢失，动画会跳变。展开头部与收起工具栏以 collapseFraction 的一半为界，只允许一个目标共享头像。
+既有 Navigation Compose 外层增加独立头像 SharedTransitionLayout，边界动画与 NavHost 全局转场对齐为 200ms LinearEasing。原先使用 360ms FastOutSlowIn，与全局 200ms 线性转场时长和曲线都不一致：predictive back 手势返回时页面按线性跟手位移，头像回位却走先慢后快的长动画，观感是速率不跟手；改为同 200ms 线性后头像与页面同步。该 spec 只控制共享头像 bounds 变换，不影响 seed 配对、来源注册或返回起点选择。来源键包含回栈项、username 和可保存的头像实例标识，只有被点中的头像与公开主页匹配，同一作者其他实例不跟随。可点击来源节点在点击前就保持注册；主页目标节点持有同一 seed，不能等匹配成功才挂接 sharedElement，否则来源位置已经丢失，动画会跳变。展开头部与收起工具栏以 collapseFraction 的一半为界，只允许一个目标共享头像。
 
 点击携带 Avatar 实际显示、经过元数据补全的 Member；来源必须是当前且 RESUMED 的回栈项，防止连点重复跳转。只有同步的同名 openUser 调用接收 seed，直接链接不继承旧来源。seed 按目标回栈项保留，销毁时清理，子页返回不重播列表动画。返回使用真实恢复位置；来源缺失、进程恢复或身份不匹配时退回普通页面过渡。头像本体保留裁切和角标，动图生命周期规则不变，既有整卡快照动画不改变。
 
