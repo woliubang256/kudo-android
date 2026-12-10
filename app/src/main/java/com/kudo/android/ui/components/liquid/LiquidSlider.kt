@@ -3,7 +3,8 @@
  * Source revision: 896a94a3ade1cc1a940b92365f942a34971fecda (Android 1.0.6).
  * https://github.com/Kyant0/AndroidLiquidGlass
  * Changes: package/internal visibility, theme accent, enabled state,
- * full-height tap target, current callbacks and single-value range handling.
+ * full-height tap target, current callbacks and single-value range handling,
+ * endpoint thumb kept fully inside the track.
  * Full license: app/src/main/assets/licenses/backdrop-demo-LICENSE.txt
  */
 package com.kudo.android.ui.components.liquid
@@ -168,7 +169,7 @@ internal fun LiquidSlider(
                 .graphicsLayer {
                     translationX =
                         (-size.width / 2f + trackWidth * dampedDragAnimation.progress)
-                            .fastCoerceIn(-size.width / 4f, trackWidth - size.width * 3f / 4f) * if (isLtr) 1f else -1f
+                            .fastCoerceIn(0f, trackWidth - size.width) * if (isLtr) 1f else -1f
                 }
                 .then(if (enabled) dampedDragAnimation.modifier else Modifier)
                 .drawBackdrop(
