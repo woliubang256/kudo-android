@@ -70,9 +70,8 @@ internal fun MemberNotificationsScreen(vm: AccountViewModel, login: () -> Unit, 
             val mountedRevision = remember(store) { store?.revision(3) ?: 0L }
             DisposableEffect(store, group) {
                 onDispose {
-                    if (store != null && scroll.firstVisibleItemIndex > 0) {
-                        store.savePosition("notices:${group.name}", scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset)
-                    }
+                    // 无条件保存当前可见位置：回顶后离开应记住 (0,0)，索引 0 但有偏移也是有效位置
+                    store?.savePosition("notices:${group.name}", scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset)
                 }
             }
             LaunchedEffect(store?.revision(3) ?: 0L) {

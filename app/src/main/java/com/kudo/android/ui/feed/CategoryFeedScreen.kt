@@ -96,7 +96,7 @@ internal fun CategoryFeedScreen(category: Category, state: FeedState, user: Memb
                     refresh, more, openTopic, openUser, login, listStyle, nested,
                     expandHeader = {
                         androidx.compose.animation.core.animate(collapse, 0f) { value, _ -> collapse = value }
-                    }, contentTopPadding = contentTopPadding)
+                    }, contentTopPadding = contentTopPadding, scrollScope = "category:${category.id}")
             }
             Column(Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }
                 .screenMaterial(backdrop, glass, fraction = { if (maximum > 0f) collapse / maximum else 0f }, expandedColor = background).testTag("category-header")

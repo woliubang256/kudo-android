@@ -64,7 +64,8 @@ internal fun TagFeedScreen(slug: String, state: FeedState, user: Member?, select
                 val page = if (value == state.filter) state else pages[value]?.takeIf { it.accountId == user?.id }
                     ?: FeedState(filter = value, accountId = user?.id, categories = state.categories)
                 FeedPage(page, pager.settledPage == index && value == state.filter, {},
-                    refresh, more, openTopic, openUser, login, listStyle, contentTopPadding = contentTopPadding)
+                    refresh, more, openTopic, openUser, login, listStyle, contentTopPadding = contentTopPadding,
+                    scrollScope = "tag:$slug")
             }
             Column(Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }.screenMaterial(backdrop)
                 .statusBarsPadding().testTag("tag-header")) {

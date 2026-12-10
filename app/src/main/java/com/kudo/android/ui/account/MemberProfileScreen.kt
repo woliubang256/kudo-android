@@ -84,20 +84,25 @@ internal fun MemberProfileScreen(user: Member, repository: CommunityRepository?,
         if (refresh == 0 && cachedStats != null) return@LaunchedEffect
         loading = true; summaryError = false
         supervisorScope {
+            var memberOk = false
+            var summaryOk = false
+            // 只有两项都成功才写完整快照；失败/取消保留上次成功结果，下次进入可重新请求
+            fun persist() { if (memberOk && summaryOk) store?.saveStats(statsKey, member, summary) }
             launch {
                 try {
-                    withContext(Dispatchers.IO) { repository.user(user.username) }
-                        .takeIf { it.id == user.id && it.username.equals(user.username, true) }?.let { member = it }
-                    store?.saveStats(statsKey, member, summary)
+                    val fetched = withContext(Dispatchers.IO) { repository.user(user.username) }
+                        .takeIf { it.id == user.id && it.username.equals(user.username, true) }
+                    if (fetched != null) { member = fetched; memberOk = true; persist() }
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { }
             }
             launch {
-                try { summary = withContext(Dispatchers.IO) { repository.userSummary(user.username) } }
-                catch (e: CancellationException) { throw e } catch (_: Exception) { summaryError = true }
-                finally {
-                    loading = false
-                    store?.saveStats(statsKey, member, summary)
+                try {
+                    summary = withContext(Dispatchers.IO) { repository.userSummary(user.username) }
+                    summaryOk = true
+                    persist()
                 }
+                catch (e: CancellationException) { throw e } catch (_: Exception) { summaryError = true }
+                finally { loading = false }
             }
         }
     }

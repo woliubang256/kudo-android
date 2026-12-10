@@ -208,11 +208,13 @@ fun FeedScreen(state: FeedState, user: Member?, select: (String) -> Unit, refres
 internal fun FeedPage(state: FeedState, active: Boolean, scrollToTop: () -> Unit,
     refresh: () -> Unit, more: () -> Unit, openTopic: (Int) -> Unit, openUser: (String) -> Unit,
     login: () -> Unit, listStyle: TopicListStyle, nested: NestedScrollConnection? = null,
-    expandHeader: suspend () -> Unit = { scrollToTop() }, contentTopPadding: Dp = 0.dp) {
+    expandHeader: suspend () -> Unit = { scrollToTop() }, contentTopPadding: Dp = 0.dp,
+    scrollScope: String = "home") {
     val ignored = com.kudo.android.ui.topic.LocalIgnoredUsers.current
     val visibleTopics = state.topics.filterNot { it.author?.username?.lowercase(java.util.Locale.ROOT) in ignored }
         val store = LocalTabNavigationStore.current
-        val scrollContext = "${state.accountId}:${state.filter}"
+        // 首页/分类/标签共用同一 feed 组件，key 必须带页面上下文，避免各处「最新」流互相读写位置
+        val scrollContext = "$scrollScope:${state.accountId}:${state.filter}"
         val savedPosition = store?.position(scrollContext)
         val listState = rememberLazyListState(savedPosition?.first ?: 0, savedPosition?.second ?: 0)
         var previousContext by rememberSaveable { mutableStateOf(scrollContext) }
@@ -243,9 +245,8 @@ internal fun FeedPage(state: FeedState, active: Boolean, scrollToTop: () -> Unit
         }
         DisposableEffect(store, scrollContext) {
             onDispose {
-                if (store != null && listState.firstVisibleItemIndex > 0) {
-                    store.savePosition(scrollContext, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
-                }
+                // 无条件保存当前可见位置：回顶后离开应记住 (0,0)，索引 0 但有偏移也是有效位置
+                store?.savePosition(scrollContext, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
             }
         }
         val nearEnd by remember { derivedStateOf { val info = listState.layoutInfo; info.totalItemsCount > 3 && (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 3 } }
