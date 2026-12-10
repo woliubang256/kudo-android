@@ -58,6 +58,7 @@ internal fun GalleryImagePage(
     var retry by remember(image.originalUrl) { mutableIntStateOf(0) }
     var settling by remember { mutableStateOf<Job?>(null) }
     var flinging by remember { mutableStateOf<Job?>(null) }
+    var zooming by remember { mutableStateOf<Job?>(null) }
     var touching by remember { mutableStateOf(false) }
     var flingActive by remember { mutableStateOf(false) }
     val displayedProgress by animateFloatAsState(loadingProgress, label = "gallery image loading progress")
@@ -71,7 +72,7 @@ internal fun GalleryImagePage(
         }
     }
     val decay = rememberSplineBasedDecay<Float>()
-    DisposableEffect(transform, enabled, active) { onDispose { flinging?.cancel(); settling?.cancel(); touching = false } }
+    DisposableEffect(transform, enabled, active) { onDispose { flinging?.cancel(); settling?.cancel(); zooming?.cancel(); touching = false } }
     DisposableEffect(image.originalUrl) { onDispose { animation?.stop(); onPainterDisposed() } }
     val currentClose by rememberUpdatedState(close)
     val currentInformation by rememberUpdatedState(information)
@@ -96,10 +97,13 @@ internal fun GalleryImagePage(
     Box(Modifier.fillMaxSize().onSizeChanged { transform.resize(Size(it.width.toFloat(), it.height.toFloat())) }
         .testTag("gallery-page-$page")
         .pointerInput(transform, enabled) {
-            if (enabled) detectTapGestures(onTap = { currentClose() }, onLongPress = { currentInformation() })
+            if (enabled) detectTapGestures(onTap = { currentClose() }, onDoubleTap = { position ->
+                zooming?.cancel()
+                zooming = scope.launch { transform.toggleZoom(position, galleryMotionEnabled(context)) }
+            }, onLongPress = { currentInformation() })
         }
         .galleryGestures(transform, enabled, flingVelocity,
-            start = { touching = true; flinging?.cancel(); settling?.cancel(); transform.dismissOffset = androidx.compose.ui.geometry.Offset.Zero },
+            start = { touching = true; flinging?.cancel(); settling?.cancel(); zooming?.cancel(); transform.dismissOffset = androidx.compose.ui.geometry.Offset.Zero },
             finish = { dismiss ->
                 if (currentEnabled) {
                     if (dismiss) currentClose()
