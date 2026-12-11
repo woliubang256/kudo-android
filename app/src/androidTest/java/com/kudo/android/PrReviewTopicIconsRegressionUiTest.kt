@@ -10,14 +10,17 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import com.kudo.android.data.DisplaySettings
+import com.kudo.android.data.GlassMode
 import com.kudo.android.data.Member
 import com.kudo.android.data.Post
 import com.kudo.android.data.TopicDetail
-import com.kudo.android.data.TopicState
 import com.kudo.android.ui.theme.KudoTheme
 import com.kudo.android.ui.topic.ThreadPreviewPost
+import com.kudo.android.ui.topic.TopicBottomBar
 import com.kudo.android.ui.topic.TopicPost
+import com.kudo.android.ui.topic.TopicState
 import com.kudo.android.ui.topic.TopicTopBar
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +45,24 @@ class PrReviewTopicIconsRegressionUiTest {
         compose.runOnIdle { canBoost = true }
         val withPermission = icon.inkScore()
         assertTrue("无权 Boost 应更淡：$withoutPermission < $withPermission", withoutPermission < withPermission)
+    }
+
+    @Test fun bottomBoostIconDimsWhileOriginalPostRequestIsRunning() {
+        val author = Member(8, "author", "作者", "", avatarDetailsLoaded = true)
+        val post = Post(42, 1, author, "<p>主帖</p>", "2026-10-18T01:00:00Z", 0, false, null, null, true,
+            canBoost = true)
+        val detail = TopicDetail(1, "测试话题", 1, listOf(post), listOf(post.id), false)
+        var busy by mutableStateOf(false)
+        compose.setContent { KudoTheme(DisplaySettings()) {
+            val state = TopicState(detail, false, viewerId = 99, busy = if (busy) setOf(post.id) else emptySet())
+            TopicBottomBar(state, rememberLayerBackdrop(), GlassMode.TRANSLUCENT, true, {}, {}, {}, {}, {},
+                visuallyEnabled = true)
+        } }
+        val icon = compose.onNodeWithContentDescription("Boost 主帖", useUnmergedTree = true)
+        val whenIdle = icon.inkScore()
+        compose.runOnIdle { busy = true }
+        val whileBusy = icon.inkScore()
+        assertTrue("主帖请求进行中应变淡：$whileBusy < $whenIdle", whileBusy < whenIdle)
     }
 
     // 13-2: 加载中返回键仍能点，亮度不应随全页 loading 调暗。

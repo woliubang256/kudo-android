@@ -347,8 +347,6 @@ fun TopicScreen(state: TopicState, glass: GlassMode, back: () -> Unit, retry: ()
         LaunchedEffect(threadRootId) { threadList.scrollToItem(0) }
         val threadLoad = thread?.let { state.replyLoads[it.root.id] }
         val threadEnabled = threadVisibility.targetState && !overlayShowing && !covered && !state.loading && !state.jumping
-        // 楼中楼图标视觉只看业务态；overlay 打开只冻结交互(enabled)，不再让图标跟着变暗
-        val threadVisualEnabled = threadVisibility.targetState && !covered && !state.loading && !state.jumping
         AutomaticPostLoading(threadList, "more-replies", threadRootId to threadLoad?.cursors,
             threadVisibility.targetState && !overlayShowing && !covered && thread != null && state.hasMoreReplies(thread.root) &&
                 !state.loading && !state.jumping && !state.contextLoading && threadLoad?.loading != true && threadLoad?.error == null) { thread?.let { loadReplies(it.root, false) } }
@@ -361,7 +359,7 @@ fun TopicScreen(state: TopicState, glass: GlassMode, back: () -> Unit, retry: ()
                             if (index > 0) HorizontalDivider()
                             ThreadPreviewPost(post, threadEnabled, image, openLink, ::navigatePost,
                                 replyAuthorLabel(post, thread.root.number, threadPosts), state, like, ::replyTo, ::choose,
-                                quote = quotedReply, visuallyEnabled = threadVisualEnabled)
+                                quote = quotedReply, visuallyEnabled = visualEnabled)
                         }
                         val load = state.replyLoads[thread.root.id]
                         if (load?.loading == true) item { LoadingRow() }

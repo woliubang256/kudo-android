@@ -384,9 +384,14 @@ internal fun ThreadPreviewPost(post: Post, enabled: Boolean, image: (String) -> 
                 Box(Modifier.weight(1f)) { if (!hidden) TopicReactionSummary(post, enabled && !state.loading) }
                 if (!hidden) {
                     val actions = LocalTopicActions.current
-                    if (post.editableBy(state.viewerId)) IconButton(onClick = { state.detail?.let { actions.edit(it.id, post) } },
-                        enabled = enabled && !state.loading && post.id !in state.busy, modifier = Modifier.testTag("thread-edit-${post.number}")) {
-                        Icon(Icons.Rounded.Edit, "编辑第 ${post.number} 楼", Modifier.size(19.dp))
+                    if (post.editableBy(state.viewerId)) {
+                        val canEdit = !state.loading && post.id !in state.busy
+                        IconButton(onClick = { state.detail?.let { actions.edit(it.id, post) } },
+                            enabled = enabled && canEdit, modifier = Modifier.testTag("thread-edit-${post.number}")) {
+                            Icon(Icons.Rounded.Edit, "编辑第 ${post.number} 楼", Modifier.size(19.dp),
+                                tint = if (visuallyEnabled && canEdit) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = .38f))
+                        }
                     }
                     TopicReactionButton(post, enabled && !state.loading && post.id !in state.busy && (state.viewerId == null || post.canReact),
                         choose = if (post.reactionsAvailable && state.detail?.validReactions?.isNotEmpty() == true) ({ choose(post) }) else null,
