@@ -115,8 +115,10 @@ fun FeedScreen(state: FeedState, user: Member?, select: (String) -> Unit, refres
             LaunchedEffect(store?.revision(0) ?: 0L) {
                 if ((store?.revision(0) ?: 0L) <= mountedRevision) return@LaunchedEffect
                 resetHeader()
-                pager.scrollToPage(tabs.indexOfFirst { it.first == state.filter }.coerceAtLeast(0))
-                refresh()
+                if (tabs.getOrNull(pager.settledPage)?.first != "categories") {
+                    pager.scrollToPage(tabs.indexOfFirst { it.first == state.filter }.coerceAtLeast(0))
+                    refresh()
+                }
             }
             LaunchedEffect(pager, tabs.map { it.first }) {
                 snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { index ->
@@ -238,7 +240,7 @@ internal fun FeedPage(state: FeedState, active: Boolean, scrollToTop: () -> Unit
         }
         val mountedRevision = remember(store) { store?.revision(0) ?: 0L }
         LaunchedEffect(store?.revision(0) ?: 0L) {
-            if ((store?.revision(0) ?: 0L) > mountedRevision) {
+            if (scrollScope == "home" && active && (store?.revision(0) ?: 0L) > mountedRevision) {
                 listState.scrollToItem(0)
                 restored = true
             }

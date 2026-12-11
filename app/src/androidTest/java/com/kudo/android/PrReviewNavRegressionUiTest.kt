@@ -5,6 +5,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -15,26 +16,27 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import com.kudo.android.data.Category
 import com.kudo.android.data.CommunityDirectory
-import com.kudo.android.data.CommunityDirectoryState
 import com.kudo.android.data.CommunityRepository
 import com.kudo.android.data.DiscourseClient
 import com.kudo.android.data.DirectoryTag
 import com.kudo.android.data.DisplaySettings
-import com.kudo.android.data.FeedState
 import com.kudo.android.data.Member
 import com.kudo.android.data.Topic
 import com.kudo.android.data.TopicListStyle
 import com.kudo.android.data.TopicTag
 import com.kudo.android.ui.account.CommunityDirectoryScreen
+import com.kudo.android.ui.account.CommunityDirectoryState
 import com.kudo.android.ui.account.ProfileScreen
 import com.kudo.android.ui.components.LocalTabNavigationStore
 import com.kudo.android.ui.components.TabNavigationStore
 import com.kudo.android.ui.feed.FeedPage
+import com.kudo.android.ui.feed.FeedState
 import com.kudo.android.ui.theme.KudoTheme
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -91,6 +93,7 @@ class PrReviewNavRegressionUiTest {
     // 12-2: 回顶后离开必须写入 (0,0)，不能留下旧位置。
     @Test fun feedSavesTopPositionWhenLeavingAfterScrollingBack() {
         val store = TabNavigationStore()
+        store.savePosition("home:7:latest", 10, 0)
         var scope by mutableStateOf("home")
         compose.setContent { KudoTheme(DisplaySettings()) {
             CompositionLocalProvider(LocalTabNavigationStore provides store) {
@@ -99,8 +102,7 @@ class PrReviewNavRegressionUiTest {
                 }
             }
         } }
-        compose.onNodeWithTag("feed-list-latest").performScrollToIndex(10)
-        compose.waitForIdle()
+        compose.onNodeWithText("latest 话题 11").assertIsDisplayed()
         compose.onNodeWithTag("feed-list-latest").performScrollToIndex(0)
         compose.waitForIdle()
         compose.runOnIdle { scope = "away" }
@@ -116,7 +118,7 @@ class PrReviewNavRegressionUiTest {
         val http = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             val body = when (request.url.encodedPath) {
-                "/u/fixture.json" -> """{"id":42,"username":"fixture","name":"夹具","avatar_template":"","trust_level":1}"""
+                "/u/fixture.json" -> """{"user":{"id":42,"username":"fixture","name":"夹具","avatar_template":"","trust_level":1}}"""
                 "/u/fixture/summary.json" -> {
                     summaryHits.incrementAndGet()
                     if (summaryOk.get()) """{"user_summary":{"days_visited":1,"posts_read_count":2,"likes_received":3,"post_count":4}}""" else ""
@@ -132,36 +134,52 @@ class PrReviewNavRegressionUiTest {
             override fun get(url: String) = ""
             override fun set(url: String, cookie: String) = Unit
         }, baseUrl = "https://profile-review.test/".toHttpUrl(), http = http))
+        var visible by mutableStateOf(true)
         compose.setContent { KudoTheme(DisplaySettings()) {
             CompositionLocalProvider(LocalTabNavigationStore provides store) {
-                ProfileScreen(Member(42, "fixture", "夹具", ""), {}, {}, {}, {}, repository = repository)
+                if (visible) ProfileScreen(Member(42, "fixture", "夹具", ""), {}, {}, {}, {}, repository = repository)
             }
         } }
-        compose.waitUntil(5000) { summaryHits.get() >= 1 }
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText("统计暂不可用 · 点击重试").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("统计暂不可用 · 点击重试").assertIsDisplayed()
         compose.runOnIdle { assertEquals(null, store.stats("profile:42:fixture:stats")) }
+        compose.runOnIdle { visible = false }
+        compose.waitForIdle()
         summaryOk.set(true)
-        compose.runOnIdle { store.reselect(4) }
+        compose.runOnIdle { visible = true }
         compose.waitUntil(5000) { store.stats("profile:42:fixture:stats") != null }
         assertEquals(42, store.stats("profile:42:fixture:stats")!!.member.id)
+        assertEquals(2, summaryHits.get())
         http.dispatcher.executorService.shutdown()
     }
 
     // 12-4a: 停在首页内嵌目录时再次点击底栏「首页」，目录应回顶并刷新。
     @Test fun embeddedDirectoryReturnsToTopOnHomeTabReselect() {
         val store = TabNavigationStore()
+        var active by mutableStateOf(false)
         var refreshes = 0
         compose.setContent { KudoTheme(DisplaySettings()) {
             CompositionLocalProvider(LocalTabNavigationStore provides store) {
                 CommunityDirectoryScreen(directoryState(), { refreshes++ }, {}, {}, {}, {}, {},
-                    inHome = true, initialExpanded = "categories")
+                    inHome = true, parentActive = active, initialExpanded = "categories")
             }
         } }
         compose.onNodeWithTag("category-directory-list").performScrollToIndex(18)
         compose.waitForIdle()
         compose.runOnIdle { store.reselect(0) }
+        compose.onNodeWithText("类别18").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(0, refreshes)
+            active = true
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("类别18").assertIsDisplayed()
+        compose.runOnIdle { store.reselect(0) }
         compose.waitUntil(5000) { refreshes > 0 && store.revision(0) > 0 }
         compose.onNodeWithText("类别0").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, refreshes) }
     }
 }
 

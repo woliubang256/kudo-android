@@ -18,6 +18,8 @@ Status: implemented
 
 `TabNavigationStore` 上提到 NavHost 之外、与账号同生命周期，`CompositionLocalProvider` 覆盖整个 NavHost。root destination 重建时 Store 不再被销毁，四个页面的统计快照、列表位置、Pager 页码、顶部高度与折叠状态都能在二级页返回后直接恢复；账号切换仍重建 Store，隔离不跨账号复用。
 
+再次点击底栏「首页」时，回顶和刷新只由当前可见的首页子页处理。Pager 可能同时保留相邻的列表或内嵌目录，隐藏页的滚动位置需要保留，才能在下一次切页时恢复。
+
 ## Existing note audit
 
 检索预测式返回、所有类别、TabNavigationStore：[预测式返回水平转场](../../implemented/feature/2026-11-30-predictive-back-horizontal-transition.md)定义的全局 200ms 线性滑动与库级手势映射保持不变，本篇只是让目录展开页也进入这套机制；[类别与标签目录](../../implemented/feature/2026-10-15-community-directory.md)中「所有类别和所有标签作为独立模式、返回键先退出完整目录模式」被本篇部分取代：两种完整目录仍是独立列表状态，但状态承载从局部布尔量改为 NavHost destination；[底部导航保留浏览位置](../../implemented/feature/2026-11-30-tab-keep-position.md)的 Store 作用域从 root destination 扩大到 NavHost 之外，其余键约定、reselect 语义与个人页统计快照规则不变；[返回话题列表保持阅读现场](../../implemented/bug-fix/2026-10-11-feed-return-stability.md)中「只有实际切页才展开页头」被本篇取代，显式回顶与刷新行为保留。没有完全吸收或过时的提案。
@@ -36,5 +38,7 @@ Status: implemented
 Store 提升后其存活期长于单个 destination，但短于进程；进程被杀后首次进入仍会加载一次统计。目录 ViewModel 改为 Activity 作用域，按账号代次取消请求的逻辑保持不变。本机缺少 JDK 17 与 Android SDK，编译与打包由 GitHub Actions 验证。
 
 ## Testing
+
+云端构建 Debug 和 AndroidTest APK，63 项相关 JVM 单测通过。UI 回归覆盖目录隐藏时保留位置、显示时再次点击回顶和刷新，以及个人统计失败后重新进入再加载。云端没有连接 Android 设备，UI 用例已编译，真机结果待验证。
 
 待执行：首页玻璃态下切换全部子 tab 保持搜索栏隐藏与玻璃采样；首页显式回顶、下拉刷新、再次点击底部 tab 仍能展开页头；底栏分类与首页内嵌分类的「所有类别」「所有标签」均从右滑入、手势返回全程线性跟手（无先慢后快）、返回后保留展开态与滚动位置；展开态切换类别/标签页不回侧栏；具体类别/标签页返回手势线性跟手且落回原展开态；一镜到底卡片展开返回仍是柔和曲线、无回归；「我的」进入设置、帖子、收藏、应用广场等选项页返回后统计不重新请求、位置与折叠高度不变；再次点击「我的」仍刷新；账号切换隔离位置与快照；浅深色及三种材质下目录展开页顶部材质正常。

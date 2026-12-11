@@ -117,7 +117,7 @@ internal fun CommunityDirectoryScreen(state: CommunityDirectoryState, refresh: (
     val reselectRevision = store?.revision(reselectTab) ?: 0L
     val mountedRevision = remember(store, reselectTab) { store?.revision(reselectTab) ?: 0L }
     LaunchedEffect(reselectRevision) {
-        if (!routeMode && reselectRevision > mountedRevision) {
+        if (parentActive && !routeMode && reselectRevision > mountedRevision) {
             sidebarCategoriesScroll.scrollToItem(0)
             allCategoriesScroll.scrollToItem(0)
             sidebarTagsScroll.scrollToItem(0)
