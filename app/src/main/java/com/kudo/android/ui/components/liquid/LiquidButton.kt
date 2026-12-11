@@ -3,12 +3,16 @@
  * Source revision: 896a94a3ade1cc1a940b92365f942a34971fecda (Android 1.0.6).
  * https://github.com/Kyant0/AndroidLiquidGlass
  * Changes: package/internal visibility, enabled state, action-group container,
- * theme/material fallback, configurable spacing and minimum accessible height.
+ * theme/material fallback, configurable spacing and minimum accessible height,
+ * animated progress fill.
  * Full license: app/src/main/assets/licenses/backdrop-demo-LICENSE.txt
  */
 package com.kudo.android.ui.components.liquid
 
 import android.os.Build
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +25,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -69,6 +74,11 @@ internal fun LiquidButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val animationScope = rememberCoroutineScope()
+    val animatedProgress = remember { Animatable(0f) }
+    val progressTarget = progress?.coerceIn(0f, 1f) ?: 0f
+    LaunchedEffect(progressTarget) {
+        animatedProgress.animateTo(progressTarget, tween(240, easing = FastOutSlowInEasing))
+    }
     val canBlur = mode != GlassMode.TRANSLUCENT && Build.VERSION.SDK_INT >= 31
     val canRefract = mode == GlassMode.LIQUID && Build.VERSION.SDK_INT >= 33
     val fallbackSurface = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
@@ -125,7 +135,7 @@ internal fun LiquidButton(
                     if (!canBlur) drawRect(if (tint.isSpecified) tint.copy(alpha = .94f) else fallbackSurface)
                     else if (surfaceColor.isSpecified) drawRect(surfaceColor)
                     if (progress != null && progressColor.isSpecified) {
-                        drawRect(progressColor, size = Size(size.width * progress.coerceIn(0f, 1f), size.height))
+                        drawRect(progressColor, size = Size(size.width * animatedProgress.value, size.height))
                     }
                 }
             )

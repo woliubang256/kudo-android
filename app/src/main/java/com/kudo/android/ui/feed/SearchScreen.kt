@@ -23,7 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -85,6 +87,16 @@ fun SearchScreen(
     LaunchedEffect(state.query, state.accountId) { query = state.query }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
+    val queryFocus = remember { FocusRequester() }
+    // 自动焦点只在当前路由实例首次进入时生效；从结果页返回时该标记随 saved state 恢复，不再抢焦点或弹键盘。
+    var autoFocusConsumed by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!autoFocusConsumed) {
+            autoFocusConsumed = true
+            queryFocus.requestFocus()
+            keyboard?.show()
+        }
+    }
     val scrolls = SearchKind.entries.associateWith { kind ->
         key(state.accountId, kind) { rememberLazyListState(
             if (kind == state.kind) initialScrollIndex else 0, if (kind == state.kind) initialScrollOffset else 0) }
@@ -226,6 +238,7 @@ fun SearchScreen(
                             Row(Modifier.weight(1f).height(40.dp).clip(CircleShape).testTag("search-input").background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f)), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Rounded.Search, null, Modifier.padding(start = 12.dp).size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant)
                                 CommunityTextField(query, { query = it }, Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp).testTag("search-query")
+                                    .focusRequester(queryFocus)
                                     .onFocusChanged { queryFocused = it.isFocused; if (it.isFocused) expandHeader() },
                                     placeholder = "搜索社区", singleLine = true, textStyle = MaterialTheme.typography.bodyMedium,
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { submit() }))

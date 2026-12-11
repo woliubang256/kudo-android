@@ -1,8 +1,10 @@
 package com.kudo.android.ui.topic
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.DecayAnimationSpec
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.foundation.gestures.*
@@ -48,7 +50,7 @@ internal class GalleryTransformState(initialRatio: Float? = null) {
     val longImage get() = ratio?.let { it.isFinite() && it > 0 && it <= 1f / 3f } == true
     val defaultScale get() = if (longImage && fitBounds.width > 0) viewport.width / fitBounds.width else 1f
     val zoomed by derivedStateOf { scale > defaultScale + 0.001f }
-    val zoomDescription by derivedStateOf { if (zoomed) "已放大 ${"%.1f".format(scale)} 倍" else "可双指缩放，下拉或点按关闭" }
+    val zoomDescription by derivedStateOf { if (zoomed) "已放大 ${"%.1f".format(scale)} 倍，双击还原" else "可双击或双指缩放，下拉或点按关闭" }
     val maxScale get() = max(defaultScale * 2f,
         if (fitBounds.width > 0) (viewport.width / fitBounds.width * 2f).coerceIn(5f, 20f) else 5f)
     val dismissFraction get() = if (viewport.height > 0) (dismissOffset.y / viewport.height).coerceIn(0f, 1f) else 0f
@@ -96,6 +98,41 @@ internal class GalleryTransformState(initialRatio: Float? = null) {
         return if (deltaY < 0) bounds.bottom > viewport.height + 0.5f else deltaY > 0 && bounds.top < -0.5f
     }
     fun accessibleZoom() { transform(Offset(viewport.width / 2, viewport.height / 2), Offset.Zero, 2f) }
+
+    /** 双击切换缩放：放大以触点为焦点，还原回到默认缩放。动效关闭时一步到位。 */
+    suspend fun toggleZoom(pivot: Offset, animate: Boolean = true) {
+        if (viewport.isEmpty() || !pivot.x.isFinite() || !pivot.y.isFinite()) return
+        val restoring = zoomed
+        val fromScale = scale
+        val fromOffset = offset
+        val target = if (restoring) defaultScale else (defaultScale * 2f).coerceAtMost(maxScale)
+        val center = Offset(viewport.width / 2, viewport.height / 2)
+        val toOffset = if (restoring) {
+            // 还原末帧走 resetZoom() 的顶部对齐语义，动画目标先与之一致，避免跳一下。
+            Offset(0f, max(0f, (fitBounds.height * target - viewport.height) / 2f))
+        } else {
+            val pivotFromCenter = pivot - center
+            constrained((fromOffset - pivotFromCenter) * (target / fromScale) + pivotFromCenter, target)
+        }
+        if (!animate) {
+            scale = target
+            offset = constrained(toOffset, target)
+            userTransformed = true
+            if (restoring) resetZoom()
+            return
+        }
+        userTransformed = true
+        Animatable(0f).animateTo(1f, tween(240, easing = FastOutSlowInEasing)) { fraction ->
+            val nextScale = fromScale + (target - fromScale) * fraction
+            scale = nextScale
+            offset = constrained(Offset(
+                fromOffset.x + (toOffset.x - fromOffset.x) * fraction,
+                fromOffset.y + (toOffset.y - fromOffset.y) * fraction,
+            ), nextScale)
+        }
+        if (restoring) resetZoom()
+    }
+
     suspend fun fling(velocity: Offset, decay: DecayAnimationSpec<Float>) = coroutineScope {
         suspend fun axis(horizontal: Boolean, speed: Float) {
             if (!speed.isFinite() || abs(speed) < 1f) return

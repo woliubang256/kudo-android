@@ -91,6 +91,12 @@ The search ViewModel keeps one result-list index and pixel offset per kind, sepa
 
 `SearchUiTest.returningFromTopicRestoresTheSearchResultPosition` failed before this follow-up because the twentieth result disappeared after the simulated detail return; it passes with the ViewModel-backed position.
 
+2026-12-11 追加：搜索页自动焦点改为**每个路由实例只消费一次**。原先 `SearchScreen` 的 `LaunchedEffect(Unit)` 无条件 `requestFocus()` + `keyboard?.show()`，而搜索页是独立 `topicListComposable("search")` 路由；点任意结果 navigate 到新页后该 entry 仍留在 back stack 但 composition 被 dispose，返回时重新组合会再次抢焦点、弹出输入法。现用 `rememberSaveable` 的 `autoFocusConsumed` 布尔标记：`LaunchedEffect(Unit)` 仅在未消费时聚焦并置位，返回时标记随 `NavBackStackEntry` 的 saved state 恢复，于是不再聚焦；退出搜索页后重新进入是新 entry，标记重置、恢复自动聚焦。页内切换搜索类型、提交搜索等不重建 composition 的行为不受影响。
+
+被放弃的方案：直接用 `state.searched` 判定"是否首次进入"。它最强的理由是零新增状态——ViewModel 生命周期恰好等于 entry 生命周期，从结果页返回时 `searched` 仍为 true，天然能区分首次与返回。不用的原因：`user-search/{username}` 路由构造的 `SearchViewModel` 在 `init` 里对非空 `initialQuery` 立即 `search()`，`searched` 在首次 composition 就可能已是 true，会让该入口首次进入就丢失自动焦点，破坏"所有搜索入口统一自动聚焦"的既定行为；而且 `searched` 表达的是"是否已有结果"这一业务状态，账号切换、清空搜索都会重置它，与"页面实例是否首次进入"并不同步。
+
+回归：`SearchUiTest.firstEntryFocusesQueryButReturningFromResultsDoesNot` 用 `StateRestorationTester.emulateSavedInstanceStateRestore()` 模拟同样的重新组合，断言首次 `assertIsFocused()`、恢复后 `assertIsNotFocused()`。真机还需验收：搜索后点帖子/用户/分类/标签任一结果返回不再弹键盘且结果位置不变、退出重进仍自动聚焦、用户页搜索此用户首次进入仍聚焦。
+
 ## Consequences
 
 横滑与缓存调整的12项SearchViewModelTest通过；先复现切回已加载类型会重搜，以及第三页在途切走会退回旧的一页缓存，随后修复至通过（artifacts/search-tabs-cache-repro.txt、search-tabs-pending-page-repro.txt、content-tabs-final-checks.txt）。SearchUiTest的15项独立用例通过，分布在content-pagers-tests.txt和content-tabs-final-tests.txt，覆盖点击/横滑同步、只请求settled类型、复用成功结果、跨两类型恢复第20项、详情返回及280dp/130%字号的三种材质筛选。缓存增加有限内存，主动搜索或筛选仍刷新所有类型，避免显示与新条件不符的结果。

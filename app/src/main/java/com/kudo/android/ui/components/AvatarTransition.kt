@@ -5,7 +5,7 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -123,8 +123,9 @@ internal fun avatarTransitionAnchor(member: Member?, destination: Boolean, onCli
         it.member.username.equals(member.username, ignoreCase = true)
     }?.key else link?.source?.key ?: key.takeIf { onClick != null }
     val modifier = if (sharedKey == null) Modifier else with(shared) {
+        // 与 NavHost 全局转场（KudoApp.kt，200ms LinearEasing）对齐，避免头像回位比页面慢、返回不跟手。
         Modifier.sharedElement(rememberSharedContentState(sharedKey), scene.animation,
-            boundsTransform = { _, _ -> tween(360, easing = FastOutSlowInEasing) })
+            boundsTransform = { _, _ -> tween(200, easing = LinearEasing) })
     }
     return AvatarTransitionAnchor(modifier, link?.open ?: onClick?.let { open ->
         { transitions.fromAvatar(key, scene.entry, member, open) }

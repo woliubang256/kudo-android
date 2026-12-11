@@ -26,11 +26,16 @@ GalleryTransformState 管理图片 Fit 矩形、缩放和平移；没有触点�
 - [客户端验证](../../implemented/testing/2026-10-07-client-verification.md)：部分重叠，区分功能断言、像素截图与同机动效证据。
 - 原相册提案中的手势与动画部分移入本篇，原篇保留已实现的状态边界；没有其他过时提案。
 
+2026-12-10：增加双击切换缩放。`GalleryTransformState.toggleZoom(pivot, animate)` 复用既有 `constrained()` 限幅和 `resetZoom()` 顶部对齐语义：未放大时以触点为焦点用 240ms 动画放大到 `defaultScale * 2f`（受 `maxScale` 约束），已放大时动画回到 `defaultScale` 后 `resetZoom()`；`userTransformed` 在动画前置位，避免迟到尺寸把缩放清掉。动效关闭时一步到位。`GalleryImagePage` 的 `detectTapGestures` 补 `onDoubleTap`，位置直接作为 pivot（Box 与 viewport 同坐标系），`zooming` Job 纳入新触点和销毁时取消。无障碍文案改为“双击放大/还原”，原两条自定义动作保留。
+
 ## Alternatives considered
 
 - 直接对查看器整体做 scaleIn/scaleOut：参数少且容易与导航集成；无法从任意来源位置放大，也无法在第 3 张关闭时缩回第 3 张。
 - 单独使用 Navigation shared element：能自动处理固定元素的共享动画；相册保留来源、列表换预览和拖动释放已有明确协议，采用真实边界过渡可同时覆盖 Crop / Fit 与手指位移。
 - 引入完整图片浏览库：能提供成熟缩放和分块加载；来源定位仍要独立实现，本轮复用 Compose / Coil，超大长图清晰度若成为实际问题再评估分块解码。
+- 双击放大改用 `Telephoto` / `Zoomable` 第三方 zoomable 库：能力最全，但要替换整套手势状态机，与下拉关闭、长图默认缩放和缩略图转场锚点冲突；本项目走零外部依赖，采用复用现有状态的方案。
+- 图片区单击不关闭、只留双击与下滑：可消除双击识别带来的约 300ms 单击关闭延迟，但改变既有单击习惯，不采用。
+- 双击用 `onTap` 计数自行判定时钟：可绕开 `detectTapGestures` 的 `onDoubleTap`，但需自行处理与长按、下拉、翻页仲裁的竞态；采用官方 `onDoubleTap` 并给单击关闭的真机断言补双击窗口时钟。
 
 ## Verification
 

@@ -70,7 +70,7 @@ class SvgImageUiTest {
         val zoom = compose.onNodeWithTag("gallery-page-0").fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == "放大图片" }
         compose.runOnIdle { assertTrue(zoom.action()) }
         compose.onNodeWithTag("gallery-page-0").assert(SemanticsMatcher.expectValue(
-            androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "已放大 2.0 倍"))
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "已放大 2.0 倍，双击还原"))
         compose.onNodeWithTag("gallery-page-0").performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.onNodeWithTag("image-viewer").assertDoesNotExist()
         compose.onNodeWithTag("article-image-svg-fixture-0").assertIsDisplayed()
