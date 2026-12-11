@@ -367,6 +367,18 @@ class SearchUiTest {
         compose.onNodeWithTag("search-hit-20").assertIsDisplayed()
     }
 
+    @Test fun firstEntryFocusesQueryButReturningFromResultsDoesNot() {
+        val state = SearchState(accountId = 7, query = "开发", searched = true)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { KudoTheme(DisplaySettings()) {
+            SearchScreen(state, { _, _ -> }, {}, { _, _ -> }, {}, {}, listStyle = TopicListStyle.TITLE)
+        } }
+        compose.onNodeWithTag("search-query").assertIsFocused()
+        // 进入结果页再返回时 NavBackStackEntry 的 saved state 恢复，模拟同样的重新组合。
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithTag("search-query").assertIsNotFocused()
+    }
+
     @Test fun threeTypesUseNativeCategoryTagAndUserCallbacks() {
         show(); search()
         compose.onNodeWithText("类别与标签").performClick()

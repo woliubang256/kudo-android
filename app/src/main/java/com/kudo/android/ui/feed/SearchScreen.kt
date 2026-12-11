@@ -88,9 +88,14 @@ fun SearchScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val queryFocus = remember { FocusRequester() }
+    // 自动焦点只在当前路由实例首次进入时生效；从结果页返回时该标记随 saved state 恢复，不再抢焦点或弹键盘。
+    var autoFocusConsumed by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        queryFocus.requestFocus()
-        keyboard?.show()
+        if (!autoFocusConsumed) {
+            autoFocusConsumed = true
+            queryFocus.requestFocus()
+            keyboard?.show()
+        }
     }
     val scrolls = SearchKind.entries.associateWith { kind ->
         key(state.accountId, kind) { rememberLazyListState(
