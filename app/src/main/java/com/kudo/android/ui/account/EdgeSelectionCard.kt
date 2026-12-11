@@ -21,7 +21,7 @@ import java.util.Date
 @Composable
 internal fun EdgeSelectionCard(configuration: DohConfiguration, state: DohNetworkState,
     update: (DohConfiguration) -> Unit, reselect: () -> Unit, selecting: Boolean,
-    feedback: String?, enabled: Boolean) {
+    feedback: String?, enabled: Boolean, visuallyEnabled: Boolean = enabled) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(MaterialTheme.colorScheme.surface)
         .padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -31,7 +31,7 @@ internal fun EdgeSelectionCard(configuration: DohConfiguration, state: DohNetwor
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             CommunitySwitch(configuration.localSelection, { update(configuration.copy(localSelection = it)) },
-                Modifier.testTag("edge-enabled"), enabled = enabled)
+                Modifier.testTag("edge-enabled"), enabled = enabled, visuallyEnabled = visuallyEnabled)
         }
         if (configuration.localSelection) {
             Text(if (state.effective) state.edge.summary else state.summary, Modifier.testTag("edge-status"),
@@ -44,7 +44,8 @@ internal fun EdgeSelectionCard(configuration: DohConfiguration, state: DohNetwor
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             CommunityButton(if (selecting || state.edge.busy) "正在优选…" else "重新优选", reselect,
-                Modifier.fillMaxWidth().testTag("edge-reselect"), enabled = enabled && state.effective && !selecting && !state.edge.busy)
+                Modifier.fillMaxWidth().testTag("edge-reselect"), enabled = enabled && state.effective && !selecting && !state.edge.busy,
+                visuallyEnabled = visuallyEnabled && state.effective && !selecting && !state.edge.busy)
             if (feedback != null && feedback != state.edge.summary) Text(feedback, style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -53,7 +54,7 @@ internal fun EdgeSelectionCard(configuration: DohConfiguration, state: DohNetwor
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 CommunitySwitch(configuration.atlas, { update(configuration.copy(atlas = it)) },
-                    Modifier.testTag("edge-atlas"), enabled = enabled)
+                    Modifier.testTag("edge-atlas"), enabled = enabled, visuallyEnabled = visuallyEnabled)
             }
             Text("通过公共加密 DNS 查询其他站点并检测候选。服务方可见来源 IP；不发送账号凭据，不上传测速结果。网页登录仍使用系统网络。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -38,7 +38,7 @@ private val presets = listOf(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RequestLimitsCard(value: RequestLimits, update: (RequestLimits) -> Unit, reset: () -> Unit,
-    enabled: Boolean = true) {
+    enabled: Boolean = true, visuallyEnabled: Boolean = enabled) {
     val sliderBackdrop = rememberLayerBackdrop()
     val matched = presets.indexOfFirst { it.third == value }
     var customRequested by rememberSaveable { mutableStateOf(false) }
@@ -55,7 +55,9 @@ internal fun RequestLimitsCard(value: RequestLimits, update: (RequestLimits) -> 
                     Text("控制同时发出的请求数，减少触发服务器限流", Modifier.padding(top = 4.dp),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                CommunityIconButton(Icons.Rounded.Restore, "恢复默认请求设置", reset, enabled = enabled && value != RequestLimits.Balanced)
+                CommunityIconButton(Icons.Rounded.Restore, "恢复默认请求设置", reset,
+                    enabled = enabled && value != RequestLimits.Balanced,
+                    visuallyEnabled = visuallyEnabled && value != RequestLimits.Balanced)
             }
             Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

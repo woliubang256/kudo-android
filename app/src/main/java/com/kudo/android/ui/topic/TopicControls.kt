@@ -65,9 +65,14 @@ internal fun TopicTopBar(
 ) {
     val author = state.detail?.author
     val profile = state.authorProfile
+    // 与 TopicScreen 的 visualEnabled 同源：弹窗态只冻结交互，加载/跳楼才调暗。
+    val visuallyEnabled = !state.loading && !state.jumping
     Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 60.dp).padding(horizontal = 8.dp, vertical = 6.dp)
         .testTag("topic-top-bar"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TopBarIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "返回", back, enabled = enabled)
+        // 返回键自身始终可用（禁用只来自弹窗冻结，弹窗期由 scrim 统一压暗），
+        // 不随全页 loading/jumping 调暗，避免加载时看着像不能点。
+        TopBarIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "返回", back, enabled = enabled,
+            visuallyEnabled = true)
         if (author == null) Text("话题详情", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         else AvatarProfileLink(author, enabled, { user(author.username) }) { open ->
         Row(Modifier.weight(1f).heightIn(min = 48.dp)
@@ -94,19 +99,22 @@ internal fun TopicTopBar(
             (state.viewerId == null || profile == null || profile.canFollow || profile.isFollowed)) {
             val canClick = enabled && !state.loading && !state.followBusy && (state.viewerId == null || !state.authorLoading)
             TopBarTextButton(if (state.authorError != null && state.viewerId != null) "重试" else if (profile?.isFollowed == true) "已关注" else "关注",
-                follow, Modifier.testTag("topic-follow"), enabled = canClick)
+                follow, Modifier.testTag("topic-follow"), enabled = canClick,
+                visuallyEnabled = visuallyEnabled && !state.followBusy && (state.viewerId == null || !state.authorLoading))
         }
-        TopBarIconButton(Icons.Rounded.MoreVert, "更多", more, enabled = enabled && state.detail != null)
+        TopBarIconButton(Icons.Rounded.MoreVert, "更多", more, enabled = enabled && state.detail != null,
+            visuallyEnabled = visuallyEnabled && state.detail != null)
     }
 }
 
 @Composable
 internal fun TopicReactionButton(
     post: Post?, enabled: Boolean, choose: (() -> Unit)?, click: () -> Unit,
-    modifier: Modifier = Modifier, bottom: Boolean = false,
+    modifier: Modifier = Modifier, bottom: Boolean = false, visuallyEnabled: Boolean = enabled,
 ) {
     val reaction = post?.activeReaction
-    val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f * if (enabled) 1f else .38f)
+    // 亮度只跟随业务态；弹窗期间的交互禁用不应再把图标压暗一档。
+    val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f * if (visuallyEnabled) 1f else .38f)
     val label = if (bottom) {
         if (reaction != null && reaction != "heart") "取消主帖回应" else "赞主帖"
     } else "回应此楼层"
@@ -142,13 +150,18 @@ internal fun TopicBottomBar(
     floorEditing: Boolean = false, floorRaw: String = currentFloor.toString(),
     floorChange: (String) -> Unit = {}, floorHighest: Int = 1,
     floorJumping: Boolean = false, floorError: String? = null, floorConfirm: (Int) -> Unit = {},
-    floorClose: () -> Unit = {},
+    floorClose: () -> Unit = {}, visuallyEnabled: Boolean = enabled,
 ) {
     val detail = state.detail ?: return
+    // 图标亮度按各按钮自身的业务态决定；弹窗冻结只走 enabled，不叠加视觉。
+    fun iconAlpha(businessEnabled: Boolean): Float = .75f * if (visuallyEnabled && businessEnabled) 1f else .38f
     val first = detail.originalPost
     val actions = LocalTopicActions.current
     val ownFirst = first?.let { state.viewerId != null && it.author.id == state.viewerId } == true
-    val available = enabled && !floorEditing && !state.loading && first != null && first.id !in state.busy
+    val originalAvailable = !floorEditing && !state.loading && first != null && first.id !in state.busy
+    val canReact = originalAvailable && (state.viewerId == null || first?.canReact == true)
+    val canEdit = originalAvailable && first?.editableBy(state.viewerId) == true
+    val canBoost = originalAvailable && (state.viewerId == null || first?.canBoost == true)
     BoxWithConstraints(modifier.navigationBarsPadding().then(if (floorEditing) Modifier.imePadding() else Modifier)
         .padding(horizontal = 16.dp, vertical = 20.dp).fillMaxWidth()) {
     val compact = maxWidth < 320.dp || (LocalDensity.current.fontScale > 1.2f && maxWidth < 360.dp) || (detail.highestPostNumber >= 10000 && maxWidth < 380.dp)
@@ -162,7 +175,8 @@ internal fun TopicBottomBar(
     Layout(content = {
         Box(Modifier.graphicsLayer { alpha = 1f - expansion }
             .then(if (floorEditing) Modifier.clearAndSetSemantics {} else Modifier)) {
-            LiquidButton(onClick = reply, enabled = enabled && !floorEditing && !detail.closed, backdrop = backdrop, mode = glass,
+            LiquidButton(onClick = reply, enabled = enabled && !floorEditing && !detail.closed,
+                visuallyEnabled = visuallyEnabled && !floorEditing && !detail.closed, backdrop = backdrop, mode = glass,
                 surfaceColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.3f),
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 contentPadding = PaddingValues(horizontal = if (compact) 14.dp else 16.dp),
@@ -193,7 +207,8 @@ internal fun TopicBottomBar(
         }, contentAlignment = Alignment.Center) {
             Box(Modifier.fillMaxWidth().graphicsLayer { alpha = 1f - expansion }
                 .then(if (floorEditing) Modifier.clearAndSetSemantics {} else Modifier)) {
-                LiquidButton(onClick = floors, enabled = enabled && !floorEditing && !state.loading, backdrop = backdrop, mode = glass,
+                LiquidButton(onClick = floors, enabled = enabled && !floorEditing && !state.loading,
+                    visuallyEnabled = visuallyEnabled && !floorEditing && !state.loading, backdrop = backdrop, mode = glass,
                     surfaceColor = MaterialTheme.colorScheme.surface.copy(alpha = .45f),
                     progress = floor.toFloat() / detail.highestPostNumber, progressColor = LogoYellow.copy(alpha = .27f),
                     contentPadding = PaddingValues(horizontal = 8.dp),
@@ -216,19 +231,20 @@ internal fun TopicBottomBar(
                 surfaceColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.3f),
                 contentPadding = PaddingValues(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly,
                 modifier = Modifier.testTag("topic-actions")) {
-                TopicReactionButton(first, available && (state.viewerId == null || first?.canReact == true),
+                TopicReactionButton(first, enabled && canReact,
                     choose = if (first?.reactionsAvailable == true && detail.validReactions.isNotEmpty()) ({ choose(first) }) else null,
-                    click = { first?.let(like) }, bottom = true)
+                    click = { first?.let(like) }, bottom = true,
+                    visuallyEnabled = visuallyEnabled && canReact)
                 if (ownFirst) {
                     IconButton(onClick = { first?.let { actions.edit(detail.id, it) } },
-                        enabled = available && first?.editableBy(state.viewerId) == true, modifier = Modifier.testTag("topic-edit")) {
+                        enabled = enabled && canEdit, modifier = Modifier.testTag("topic-edit")) {
                         Icon(Icons.Rounded.Edit, "编辑主帖", Modifier.size(19.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f * LocalContentColor.current.alpha))
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = iconAlpha(canEdit)))
                     }
                 } else {
-                    IconButton(onClick = { first?.let(boost) }, enabled = available && (state.viewerId == null || first?.canBoost == true)) {
+                    IconButton(onClick = { first?.let(boost) }, enabled = enabled && canBoost) {
                         Icon(CategoryIcons.get("rocket"), "Boost 主帖", Modifier.size(19.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f * LocalContentColor.current.alpha))
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = iconAlpha(canBoost)))
                     }
                 }
             }

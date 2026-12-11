@@ -57,6 +57,8 @@ fun SettingsScreen(settings: DisplaySettings, update: (DisplaySettings) -> Unit,
     var requestedReporting by rememberSaveable { mutableStateOf(false) }
     val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
     val showing = visibility.currentState || visibility.targetState
+    // 开关只有「弹窗期间冻结点击」这一种禁用，没有业务不可用态；亮度只交给 scrim，
+    // 否则 scrim 连续淡出时开关会因 enabled 布尔翻转而阶跃跳亮。
     fun show(target: String) { dialog = target; visibility.targetState = true }
     fun dismiss() { visibility.targetState = false }
 
@@ -78,7 +80,7 @@ fun SettingsScreen(settings: DisplaySettings, update: (DisplaySettings) -> Unit,
                                 Text("列表中带有 nsfw 标签的话题图片会自动模糊", Modifier.padding(top = 4.dp),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            CommunitySwitch(settings.blurNsfwImages, { update(settings.copy(blurNsfwImages = it)) }, enabled = !showing,
+                            CommunitySwitch(settings.blurNsfwImages, { update(settings.copy(blurNsfwImages = it)) }, enabled = !showing, visuallyEnabled = true,
                                 modifier = Modifier.testTag("blur-nsfw-images"))
                         }
                         SettingsDivider()
@@ -88,7 +90,7 @@ fun SettingsScreen(settings: DisplaySettings, update: (DisplaySettings) -> Unit,
                         SettingsDivider()
                         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("置顶贴精简显示", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                            CommunitySwitch(settings.compactPinnedTopics, { update(settings.copy(compactPinnedTopics = it)) }, enabled = !showing,
+                            CommunitySwitch(settings.compactPinnedTopics, { update(settings.copy(compactPinnedTopics = it)) }, enabled = !showing, visuallyEnabled = true,
                                 modifier = Modifier.testTag("compact-pinned-topics"))
                         }
                         SettingsDivider()
@@ -96,13 +98,13 @@ fun SettingsScreen(settings: DisplaySettings, update: (DisplaySettings) -> Unit,
                         SettingsDivider()
                         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("显示用户签名", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                            CommunitySwitch(settings.showSignatures, { update(settings.copy(showSignatures = it)) }, enabled = !showing,
+                            CommunitySwitch(settings.showSignatures, { update(settings.copy(showSignatures = it)) }, enabled = !showing, visuallyEnabled = true,
                                 modifier = Modifier.testTag("show-signatures"))
                         }
                         SettingsDivider()
                         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("显示快速回顶按钮", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                            CommunitySwitch(settings.showScrollToTop, { update(settings.copy(showScrollToTop = it)) }, enabled = !showing,
+                            CommunitySwitch(settings.showScrollToTop, { update(settings.copy(showScrollToTop = it)) }, enabled = !showing, visuallyEnabled = true,
                                 modifier = Modifier.testTag("show-scroll-to-top"))
                         }
                     }
@@ -149,7 +151,7 @@ fun SettingsScreen(settings: DisplaySettings, update: (DisplaySettings) -> Unit,
                     Column(Modifier.clip(RoundedCornerShape(19.dp)).background(MaterialTheme.colorScheme.surface)) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("记住账号密码", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                            CommunitySwitch(settings.rememberLoginCredentials, { update(settings.copy(rememberLoginCredentials = it)) }, enabled = !showing,
+                            CommunitySwitch(settings.rememberLoginCredentials, { update(settings.copy(rememberLoginCredentials = it)) }, enabled = !showing, visuallyEnabled = true,
                                 modifier = Modifier.testTag("remember-login-credentials").semantics { contentDescription = "记住账号密码" })
                         }
                         if (reporting != null) {
@@ -157,7 +159,7 @@ fun SettingsScreen(settings: DisplaySettings, update: (DisplaySettings) -> Unit,
                             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Sentry 错误上报", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                                 CommunitySwitch(reportingConsent?.value == com.kudo.android.reporting.ReportingConsent.ALLOWED,
-                                    { requestedReporting = it; show("reporting") }, enabled = !showing,
+                                    { requestedReporting = it; show("reporting") }, enabled = !showing, visuallyEnabled = true,
                                     modifier = Modifier.testTag("sentry-reporting-switch").semantics { contentDescription = "Sentry 错误上报" })
                             }
                         }

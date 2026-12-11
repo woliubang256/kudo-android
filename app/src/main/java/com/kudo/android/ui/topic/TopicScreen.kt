@@ -66,6 +66,9 @@ fun TopicScreen(state: TopicState, glass: GlassMode, back: () -> Unit, retry: ()
     val showing = overlayShowing || threadShowing
     val modalShowing = reactionShowing || boostShowing || threadShowing || solutionShowing
     val bottomEnabled = !reactionShowing && !boostShowing && !threadShowing && !solutionShowing
+    // 弹窗打开时只需用 enabled 阻止点击穿透；图标亮度不能跟着 disabled 内容色再降一档，
+    // 否则 scrim 淡出时 enabled 布尔翻转会让图标亮度阶跃跳回。这里单独给出业务不可用状态。
+    val visualEnabled = !state.loading && !state.jumping
     fun openBoost(post: Post) {
         if (state.viewerId == null) { login(); return }
         if (!post.canBoost) return
@@ -298,7 +301,8 @@ fun TopicScreen(state: TopicState, glass: GlassMode, back: () -> Unit, retry: ()
                                     revealOriginal, revealOriginal = { revealOriginal = true }, boost = ::openBoost, vote = vote, login = login,
                                     onHeading = if (post.number == 1 && tocEntries.isNotEmpty()) { heading, requester ->
                                         if (heading.level == 2 || heading.level == 3) headingAnchors[heading.path] = requester
-                                    } else null, quote = quotedReply, solution = ::openSolution, navigate = ::navigatePost)
+                                    } else null, quote = quotedReply, solution = ::openSolution, navigate = ::navigatePost,
+                                    visuallyEnabled = visualEnabled)
                                 if (post.number == 1) TopicSolutionsSummary(detail, posts, !showing, ::navigatePost)
                                 if (post.number > 1 && !post.isSystemAction && thread != null) ReplyPreview(thread, state.replyLoads[post.id], state.hasMoreReplies(post), !showing) {
                                     if (it == null) openThread(post) else navigatePost(it)
@@ -320,7 +324,8 @@ fun TopicScreen(state: TopicState, glass: GlassMode, back: () -> Unit, retry: ()
                 floors = { floorRaw = currentFloor.toString(); floorVisibility.targetState = true },
                 floorEditing = floorShowing, floorRaw = floorRaw,
                 floorChange = { floorRaw = it }, floorHighest = detail?.highestPostNumber ?: 1,
-                floorJumping = state.jumping, floorError = state.jumpError, floorConfirm = jumpTo, floorClose = ::closeFloor)
+                floorJumping = state.jumping, floorError = state.jumpError, floorConfirm = jumpTo, floorClose = ::closeFloor,
+                visuallyEnabled = visualEnabled)
         }
         LiquidModal(tocVisibility, "目录", false, modalBackdrop, glass, { tocVisibility.targetState = false },
             showActions = false, maxDialogHeightFraction = .72f,
@@ -354,7 +359,8 @@ fun TopicScreen(state: TopicState, glass: GlassMode, back: () -> Unit, retry: ()
                         itemsIndexed(thread.replies, key = { _, post -> post.id }) { index, post ->
                             if (index > 0) HorizontalDivider()
                             ThreadPreviewPost(post, threadEnabled, image, openLink, ::navigatePost,
-                                replyAuthorLabel(post, thread.root.number, threadPosts), state, like, ::replyTo, ::choose, quote = quotedReply)
+                                replyAuthorLabel(post, thread.root.number, threadPosts), state, like, ::replyTo, ::choose,
+                                quote = quotedReply, visuallyEnabled = visualEnabled)
                         }
                         val load = state.replyLoads[thread.root.id]
                         if (load?.loading == true) item { LoadingRow() }

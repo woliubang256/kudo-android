@@ -63,6 +63,9 @@ internal fun LiquidButton(
     progress: Float? = null,
     progressColor: Color = Color.Unspecified,
     minimumHeight: Dp = 48.dp,
+    // 交互禁用（弹窗期间防点击穿透）与视觉禁用（业务不可用提示）分开：
+    // 只有后者才降级内容色，否则 scrim 淡出时亮度会阶跃跳回。
+    visuallyEnabled: Boolean = enabled,
     content: @Composable RowScope.() -> Unit
 ) {
     val animationScope = rememberCoroutineScope()
@@ -147,7 +150,7 @@ internal fun LiquidButton(
         horizontalArrangement = horizontalArrangement,
         verticalAlignment = Alignment.CenterVertically,
         content = {
-            CompositionLocalProvider(LocalContentColor provides if (enabled) contentColor else contentColor.copy(alpha = 0.38f)) {
+            CompositionLocalProvider(LocalContentColor provides if (visuallyEnabled) contentColor else contentColor.copy(alpha = 0.38f)) {
                 content()
             }
         }
