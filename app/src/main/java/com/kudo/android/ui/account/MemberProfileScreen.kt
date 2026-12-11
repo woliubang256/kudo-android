@@ -41,6 +41,7 @@ import com.kudo.android.ui.components.AppSquareIcon
 import com.kudo.android.ui.components.Avatar
 import com.kudo.android.ui.components.AvatarPresentation
 import com.kudo.android.ui.components.quickScrollTarget
+import com.kudo.android.ui.components.LocalTabNavigationStore
 import com.kudo.android.ui.theme.Ink
 import com.kudo.android.ui.theme.LocalDisplaySettings
 import com.kudo.android.ui.theme.LogoYellow
@@ -60,12 +61,16 @@ import kotlinx.coroutines.withContext
 internal fun MemberProfileScreen(user: Member, repository: CommunityRepository?, settings: () -> Unit,
     about: () -> Unit, profile: () -> Unit, destination: (AccountDestination) -> Unit, downloads: () -> Unit = {},
     statusBarStyle: (Boolean?) -> Unit, imageLibrary: () -> Unit = {}, apps: () -> Unit = {}) {
-    var member by remember(user.id, user.username) { mutableStateOf(user) }
-    var summary by remember(user.id, user.username) { mutableStateOf<UserSummary?>(null) }
-    var summaryError by remember(user.id, user.username) { mutableStateOf(false) }
+    val store = LocalTabNavigationStore.current
+    val statsKey = "profile:${user.id}:${user.username}:stats"
+    val cachedStats = store?.stats(statsKey)
+    var member by remember(statsKey) { mutableStateOf(cachedStats?.member ?: user) }
+    var summary by remember(statsKey) { mutableStateOf<UserSummary?>(cachedStats?.summary) }
+    var summaryError by remember(statsKey) { mutableStateOf(false) }
     var refresh by remember(user.id) { mutableIntStateOf(0) }
-    var loading by remember(user.id) { mutableStateOf(repository != null) }
-    val scroll = rememberLazyListState()
+    var loading by remember(statsKey) { mutableStateOf(repository != null && cachedStats == null) }
+    val savedProfile = store?.position("profile:${user.id}")
+    val scroll = rememberLazyListState(savedProfile?.first ?: 0, savedProfile?.second ?: 0)
     val backdrop = rememberLayerBackdrop()
     val glass = LocalDisplaySettings.current.glass
     val canBlur = glass != GlassMode.TRANSLUCENT && Build.VERSION.SDK_INT >= 31
@@ -73,18 +78,29 @@ internal fun MemberProfileScreen(user: Member, repository: CommunityRepository?,
     val surface = MaterialTheme.colorScheme.surface
     val themeInk = MaterialTheme.colorScheme.onSurface
     var backgroundLoaded by remember(user.id, member.profileBackground) { mutableStateOf(false) }
-    LaunchedEffect(user.id, user.username, repository, refresh) {
+    LaunchedEffect(statsKey, repository, refresh) {
         if (repository == null) return@LaunchedEffect
+        // 切回「我的」时已有统计快照，直接显示；只有首次进入、再次点击当前 tab 或重试才重新获取
+        if (refresh == 0 && cachedStats != null) return@LaunchedEffect
         loading = true; summaryError = false
         supervisorScope {
+            var memberOk = false
+            var summaryOk = false
+            // 只有两项都成功才写完整快照；失败/取消保留上次成功结果，下次进入可重新请求
+            fun persist() { if (memberOk && summaryOk) store?.saveStats(statsKey, member, summary) }
             launch {
                 try {
-                    withContext(Dispatchers.IO) { repository.user(user.username) }
-                        .takeIf { it.id == user.id && it.username.equals(user.username, true) }?.let { member = it }
+                    val fetched = withContext(Dispatchers.IO) { repository.user(user.username) }
+                        .takeIf { it.id == user.id && it.username.equals(user.username, true) }
+                    if (fetched != null) { member = fetched; memberOk = true; persist() }
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { }
             }
             launch {
-                try { summary = withContext(Dispatchers.IO) { repository.userSummary(user.username) } }
+                try {
+                    summary = withContext(Dispatchers.IO) { repository.userSummary(user.username) }
+                    summaryOk = true
+                    persist()
+                }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { summaryError = true }
                 finally { loading = false }
             }
@@ -98,13 +114,29 @@ internal fun MemberProfileScreen(user: Member, repository: CommunityRepository?,
         val heightLimit = (maxHeight - 120.dp).coerceAtLeast(minimumHeight)
         // Preserve the existing avatar and inner spacing independently of the natural header height.
         val layoutRoom = maxWidth.coerceAtMost(heightLimit)
-        var measuredHeight by remember(user.id) { mutableIntStateOf(0) }
+        var measuredHeight by remember(user.id) { mutableIntStateOf(store?.height("profile:${user.id}:measured") ?: 0) }
         val height = with(density) {
             (if (measuredHeight > 0) measuredHeight.toDp() else layoutRoom).coerceIn(minimumHeight, heightLimit).toPx()
         }
         val maximum = (height - minimum).coerceAtLeast(0f)
-        var collapse by remember(user.id) { mutableFloatStateOf(0f) }
+        var collapse by remember(user.id) { mutableFloatStateOf(store?.position("profile-collapse:${user.id}")?.first?.toFloat() ?: 0f) }
         val latestMaximum by rememberUpdatedState(maximum)
+        val mountedRevision = remember(store) { store?.revision(4) ?: 0L }
+        LaunchedEffect(store?.revision(4) ?: 0L) {
+            if ((store?.revision(4) ?: 0L) > mountedRevision) {
+                scroll.scrollToItem(0)
+                collapse = 0f
+                refresh++
+            }
+        }
+        DisposableEffect(store, user.id) {
+            onDispose {
+                if (store != null) {
+                    store.savePosition("profile:${user.id}", scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset)
+                    store.savePosition("profile-collapse:${user.id}", collapse.toInt(), 0)
+                }
+            }
+        }
         val visibleCollapse = collapse.coerceIn(0f, maximum)
         val fraction = if (maximum > 0f) visibleCollapse / maximum else 1f
         val compactIdentityAlpha = profileToolbarIdentityAlpha(fraction)
@@ -144,9 +176,10 @@ internal fun MemberProfileScreen(user: Member, repository: CommunityRepository?,
                         .offset { IntOffset(0, -visibleCollapse.toInt()) }
                         .wrapContentHeight(Alignment.Top, unbounded = true)
                         .heightIn(min = minimumHeight, max = heightLimit)
-                        .onSizeChanged {
-                            if (collapsed && collapse > 0f) collapse = (it.height - minimum).coerceAtLeast(0f)
-                            measuredHeight = it.height
+                        .onSizeChanged { size ->
+                            if (collapsed && collapse > 0f) collapse = (size.height - minimum).coerceAtLeast(0f)
+                            measuredHeight = size.height
+                            store?.saveHeight("profile:${user.id}:measured", size.height)
                         }) {
                     backgroundLoaded = it
                 }

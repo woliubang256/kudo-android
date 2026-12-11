@@ -6,6 +6,9 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.focusGroup
@@ -92,12 +95,16 @@ fun KudoApp(app: AppContainer, incomingUrl: String? = null, linkSequence: Long =
         ArticleFootnoteHost {
         QuickScrollToTopHost {
         val account = model("account") { AccountViewModel(app) }
+        // 分类目录与「所有类别/所有标签」二级页共享同一实例，避免展开页重新加载
+        val directory = model("community-directory") { CommunityDirectoryViewModel(app.repository) }
         val homeTabsRevision by app.homeTabs.revision.collectAsStateWithLifecycle()
         val configuredHomeTabs = remember(homeTabsRevision, account.user?.id) { app.homeTabs.load(account.user?.id) }
         val sessionStable = account.sessionReady && !account.checkingSession
         SideEffect { if (sessionStable) MiniAppTasks.account(account.user?.id) }
         val homeUpdate = model("home-update") { HomeUpdateViewModel(GitHubUpdates()::latest) }
         val nav = rememberNavController()
+        // 与账号同生命周期：进入二级页面再返回时 root destination 会重建，Store 必须存活以保留各页位置、顶部状态和统计快照
+        val tabNavigation = remember(account.user?.id) { TabNavigationStore() }
         val topicTransitions = remember(nav, account.user?.id) { TopicTransitions(nav) }
         val avatarTransitions = remember(nav, account.user?.id) { AvatarTransitions(nav) }
         LaunchedEffect(incomingDownloads, linkSequence) {
@@ -204,11 +211,13 @@ fun KudoApp(app: AppContainer, incomingUrl: String? = null, linkSequence: Long =
                 }) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) {
                 TopicTransitionHost(topicTransitions, avatarTransitions) {
+                CompositionLocalProvider(LocalTabNavigationStore provides tabNavigation) {
                 NavHost(nav, "root", Modifier.widthIn(max = 840.dp).fillMaxSize(),
-                    enterTransition = { fadeIn(tween(280)) }, exitTransition = { fadeOut(tween(180)) },
-                    popEnterTransition = { fadeIn(tween(220)) }, popExitTransition = { fadeOut(tween(220)) }) {
+                    enterTransition = { slideInHorizontally(tween(200, easing = LinearEasing)) { it } },
+                    exitTransition = { slideOutHorizontally(tween(200, easing = LinearEasing)) { -it / 4 } + fadeOut(tween(200, easing = LinearEasing)) },
+                    popEnterTransition = { slideInHorizontally(tween(200, easing = LinearEasing)) { -it / 4 } + fadeIn(tween(200, easing = LinearEasing)) },
+                    popExitTransition = { slideOutHorizontally(tween(200, easing = LinearEasing)) { it } }) {
                     topicListComposable("root") {
-                        val directory = model("community-directory") { CommunityDirectoryViewModel(app.repository) }
                         val feed = model("feed") { FeedViewModel(app.repository, initialUser = account.user, updates = DiscourseMessageBus(app.client, userAgent = app.userAgent, route = app.network::client), initialHomeTabs = configuredHomeTabs, autoLoad = sessionStable) }
                         val state by feed.state.collectAsStateWithLifecycle()
                         val pages by feed.pages.collectAsStateWithLifecycle()
@@ -223,8 +232,8 @@ fun KudoApp(app: AppContainer, incomingUrl: String? = null, linkSequence: Long =
                         LaunchedEffect(readingEpoch, account.user?.id) {
                             feed.refreshReadListsIfRequested(readingEpoch, account.user?.id)
                         }
-                        LaunchedEffect(selected, account.user?.id) {
-                            if (selected == 3) account.loadNotices()
+                        LaunchedEffect(account.user?.id) {
+                            if (selected == 3 && account.user != null) account.loadNotices()
                         }
                         CompositionLocalProvider(LocalQuickScrollBottomPadding provides
                             (WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 88.dp)) {
@@ -234,10 +243,12 @@ fun KudoApp(app: AppContainer, incomingUrl: String? = null, linkSequence: Long =
                                 when (selected) {
                                     0 -> FeedScreen(state.forUser(account.user), account.user, { if (sessionStable) feed.select(it) }, { if (sessionStable) feed.refresh() }, { if (sessionStable) feed.more() }, { topic(it) }, ::user, { nav.navigate("search") }, { if (account.user == null) login() else user(account.user!!.username) }, { directory.useAccount(account.user?.id); if (sessionStable) directory.loadIfStale() }, listStyle = display.topicListStyle, pages = pages,
                                         categoryContent = { active -> CommunityDirectoryHost(directory, account.user?.id, sessionStable, ::login,
-                                            { nav.navigate("category/${it.id}") }, ::openTag, ::openWebPage, inHome = true, active = active) },
+                                            { nav.navigate("category/${it.id}") }, ::openTag, ::openWebPage, inHome = true, active = active,
+                                            openAll = { nav.navigate("directory-all/$it?scope=home") }) },
                                         homeTabs = configuredHomeTabs, editTabs = if (sessionStable) ({ nav.navigate("home-tabs?account=${account.user?.id ?: 0}") }) else null)
                                     1 -> CommunityDirectoryHost(directory, account.user?.id, account.sessionReady, ::login,
-                                        { nav.navigate("category/${it.id}") }, ::openTag, ::openWebPage)
+                                        { nav.navigate("category/${it.id}") }, ::openTag, ::openWebPage,
+                                        openAll = { nav.navigate("directory-all/$it?scope=tab") })
                                     3 -> NotificationsScreen(account, ::login, ::topic, ::openWebPage,
                                         { nav.navigate("personal/${AccountDestination.MESSAGES.name}") },
                                         badges = { badgeId -> nav.navigate("account-records/${AccountDestination.BADGES.name}?badge=${badgeId ?: 0}") }, profile = ::user)
@@ -255,12 +266,23 @@ fun KudoApp(app: AppContainer, incomingUrl: String? = null, linkSequence: Long =
                                 }
                             }
                             GlassNavigation(selected, {
-                                selected = it
-                                if (it == 0 && state.forUser(account.user).hasUpdates) feed.refreshFromNavigation()
+                                if (it == selected) tabNavigation.reselect(it)
+                                else selected = it
                             }, { if (display.navigationAction == NavigationAction.SEARCH) nav.navigate("search") else editor() }, backdrop, display.glass, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp).widthIn(max = 530.dp).fillMaxWidth(), homeHasUpdates = state.forUser(account.user).hasUpdates, action = display.navigationAction, unreadCount = account.unreadCount)
                         }
                         }
                         }
+                    }
+                    topicListComposable("directory-all/{kind}?scope={scope}", arguments = listOf(
+                        navArgument("kind") { type = NavType.StringType },
+                        navArgument("scope") { type = NavType.StringType; defaultValue = "tab" }
+                    )) { entry ->
+                        val kind = entry.arguments?.getString("kind").orEmpty()
+                        val scope = entry.arguments?.getString("scope").orEmpty()
+                        CommunityDirectoryHost(directory, account.user?.id, account.sessionReady, ::login,
+                            { nav.navigate("category/${it.id}") }, ::openTag, ::openWebPage,
+                            inHome = scope == "home", active = true, initialExpanded = kind,
+                            routeMode = true, back = { nav.popBackStack() })
                     }
                     topicListComposable("home-tabs?account={account}", arguments = listOf(navArgument("account") { type = NavType.IntType; defaultValue = 0 })) { entry ->
                         val owner = entry.arguments!!.getInt("account").takeIf { it > 0 }
@@ -565,6 +587,7 @@ fun KudoApp(app: AppContainer, incomingUrl: String? = null, linkSequence: Long =
                             EditorScreen(vm, account.categories, account.categoryError, account::loadCategories, { nav.popBackStack() })
                         }
                     }
+                }
                 }
                 }
             }

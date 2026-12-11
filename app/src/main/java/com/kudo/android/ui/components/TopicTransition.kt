@@ -6,13 +6,13 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -176,8 +176,16 @@ internal fun NavGraphBuilder.topicListComposable(
         val blurEnabled = LocalTopicTransitions.current?.hasSource(entry.id) == true
         val blur by transition.animateDp(
             transitionSpec = {
-                tween(if (blurEnabled && targetState == EnterExitState.PostExit) OpeningDuration else ContainerDuration,
-                    easing = FastOutSlowInEasing)
+                // 必须与 NavHost 全局转场（KudoApp.kt，200ms LinearEasing）对齐：
+                // 这个 animateDp 挂在同一个 AnimatedContent transition 上，非线性的 spec
+                // 会把 transition 总时长拉长并二次映射 predictive back 手势进度，导致返回不跟手。
+                // 只有一镜到底源页面才保留原有柔和曲线与时长。
+                if (blurEnabled) {
+                    tween(if (targetState == EnterExitState.PostExit) OpeningDuration else ContainerDuration,
+                        easing = FastOutSlowInEasing)
+                } else {
+                    tween(200, easing = LinearEasing)
+                }
             }, label = "topic-feed-blur",
         ) { if (blurEnabled && it != EnterExitState.Visible) 6.dp else 0.dp }
         CompositionLocalProvider(LocalTopicTransitionSource provides source) {
@@ -196,14 +204,14 @@ internal fun NavGraphBuilder.topicDetailComposable(
     composable(route, arguments,
         enterTransition = {
             if (targetState.hasTopicTransition()) EnterTransition.None
-            else fadeIn(tween(280)) + scaleIn(tween(280, easing = FastOutSlowInEasing), initialScale = 0.97f)
+            else slideInHorizontally(tween(200, easing = LinearEasing)) { it }
         },
         popEnterTransition = {
-            fadeIn(tween(220)) + scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.98f)
+            slideInHorizontally(tween(200, easing = LinearEasing)) { -it / 4 } + fadeIn(tween(200, easing = LinearEasing))
         },
         popExitTransition = {
             if (initialState.hasTopicTransition()) ExitTransition.None
-            else fadeOut(tween(220)) + scaleOut(tween(220, easing = FastOutSlowInEasing), targetScale = 0.98f)
+            else slideOutHorizontally(tween(200, easing = LinearEasing)) { it }
         }) { entry ->
         AvatarTransitionScene(entry, this) { TopicTransitionDetail(entry, this) { content(entry) } }
     }
